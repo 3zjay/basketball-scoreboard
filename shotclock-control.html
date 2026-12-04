@@ -491,6 +491,84 @@ html, body {
 }
 .keyboard-hints strong { color: #94a3b8; }
 
+.bt-sync-panel {
+  background: #10141f;
+  border: 1px solid #22293a;
+  border-radius: clamp(8px, 2vw, 12px);
+  padding: clamp(7px, 1.8vw, 11px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bt-sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bt-keepalive-btn {
+  background: rgba(34, 197, 94, 0.14);
+  border: 1.5px solid #22c55e;
+  border-radius: 7px;
+  color: #22c55e;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: clamp(11px, 2.6vw, 14px);
+  font-weight: 800;
+  letter-spacing: 0.08vw;
+  text-transform: uppercase;
+  padding: 2px 9px;
+  cursor: pointer;
+  transition: transform 0.1s, opacity 0.15s;
+}
+.bt-keepalive-btn.off {
+  background: #161b28;
+  border-color: #334155;
+  color: #94a3b8;
+}
+.bt-keepalive-btn:active { transform: scale(0.96); }
+.bt-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bt-slider {
+  flex: 1;
+  accent-color: #f5c842;
+  cursor: pointer;
+  height: 18px;
+}
+.bt-lead-val {
+  min-width: 52px;
+  text-align: right;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: clamp(13px, 3.2vw, 16px);
+  font-weight: 900;
+  color: #f5c842;
+}
+.bt-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.bt-preset-btn {
+  height: clamp(26px, 4.5vh, 32px);
+  border-radius: 6px;
+  border: 1.5px solid #283044;
+  background: #161b28;
+  color: #94a3b8;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: clamp(11px, 2.7vw, 14px);
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.1s, border-color 0.15s, color 0.15s, background 0.15s;
+}
+.bt-preset-btn.active {
+  background: rgba(245, 200, 66, 0.16);
+  border-color: #f5c842;
+  color: #f5c842;
+}
+.bt-preset-btn:active { transform: scale(0.95); }
+
 /* iOS Install Tooltip */
 #iosInstallBanner {
   display: none;
@@ -770,6 +848,22 @@ html, body {
 
       <button class="btn-buzzer" id="buzzerBtn" onclick="soundBuzzer(event)">🔔 SOUND BUZZER</button>
 
+      <div class="bt-sync-panel">
+        <div class="bt-sync-row">
+          <div class="period-title">🔊 BT Audio Lead <span id="btLeadVal">0 ms</span></div>
+          <button type="button" class="bt-keepalive-btn" id="btKeepAliveBtn" onclick="toggleBtKeepAlive(event)">BT Keep-Alive: ON</button>
+        </div>
+        <div class="bt-slider-wrap">
+          <input type="range" id="btLeadSlider" class="bt-slider" min="0" max="500" step="25" value="0" oninput="setBtAudioLead(this.value)">
+        </div>
+        <div class="bt-presets">
+          <button type="button" class="bt-preset-btn" data-ms="0" onclick="setBtAudioLead(0)">0ms Wired</button>
+          <button type="button" class="bt-preset-btn" data-ms="150" onclick="setBtAudioLead(150)">150ms</button>
+          <button type="button" class="bt-preset-btn" data-ms="200" onclick="setBtAudioLead(200)">200ms BT</button>
+          <button type="button" class="bt-preset-btn" data-ms="300" onclick="setBtAudioLead(300)">300ms</button>
+        </div>
+      </div>
+
       <div class="keyboard-hints">
         ⌨ <strong>Shortcuts:</strong> Space = Start/Pause • 2 = 24s • 1 = 14s • +/− = Adjust • P = Next Period • B = Buzzer • F = Fullscreen
       </div>
@@ -833,10 +927,20 @@ let _lastLocalShotCmdTime = 0;
 let _lastMirroredSeconds = null;
 let _shotFallbackDone = false;
 let _shotTickTimer = null;
+let _shotPreBuzzTimer = null;
+let _shotZeroTimer = null;
+let _preBuzzedKey = null;
 let _orphanZeroTimer = null;
 let _buzzSeen = false;
 let _lastAutoBuzzWallTime = 0;
 window.lastBuzzTime = Date.now();
+
+function safeSetLS(k, v) {
+  try { localStorage.setItem(k, v); } catch (e) {}
+}
+const _btLeadParam = urlParams.get('btlead');
+let btLeadMs = Math.max(0, Math.min(500, parseInt(_btLeadParam != null ? _btLeadParam : (safeGetLS('hc_bt_audio_lead_ms') || '0'), 10) || 0));
+let btKeepAliveEnabled = safeGetLS('hc_bt_keepalive') !== 'false';
 
 let shotSeconds = 24;
 let shotRunning = false;
@@ -885,6 +989,7 @@ function applyShotClockData(d) {
   _lastMirroredSeconds = sec;
   renderClock();
   syncShotTicker();
+  scheduleShotExactTimers();
 }
 
 const bc = new BroadcastChannel('hc_scoreboard_sync');
@@ -921,12 +1026,11 @@ bc.onmessage = (e) => {
       renderClock();
     }
   } else if (e.data.type === 'buzz' && e.data.kind === 'shot') {
-    if (e.data.timestamp && e.data.timestamp > (window.lastBuzzTime || 0)) {
-      if (shotSeconds === 0 && !shotRunning && (Date.now() - _lastAutoBuzzWallTime < 1500)) return;
-      _buzzSeen = true;
-      window.lastBuzzTime = e.data.timestamp;
-      playBuzz();
-    }
+    if (Date.now() - _lastAutoBuzzWallTime < 1500) return;
+    if (e.data.timestamp && e.data.timestamp <= (window.lastBuzzTime || 0)) return;
+    _buzzSeen = true;
+    window.lastBuzzTime = e.data.timestamp || serverNow();
+    playBuzz();
   }
 };
 
@@ -1069,13 +1173,46 @@ function renderClock() {
   }
 }
 
-// ── 100ms Timestamp Ticker & Zero-Crossing ──
+// ── 100ms Timestamp Ticker & Exact Zero/Pre-Fire Timers ──
+function clearShotExactTimers() {
+  if (_shotPreBuzzTimer) { clearTimeout(_shotPreBuzzTimer); _shotPreBuzzTimer = null; }
+  if (_shotZeroTimer) { clearTimeout(_shotZeroTimer); _shotZeroTimer = null; }
+}
+
+function scheduleShotExactTimers() {
+  clearShotExactTimers();
+  if (!shotState.running || shotState.endAt == null) return;
+  const targetEndAt = shotState.endAt;
+  const targetUpdatedAt = shotState.updatedAt;
+  const key = String(targetEndAt) + '_' + String(targetUpdatedAt);
+  const remMs = targetEndAt - serverNow();
+
+  _shotZeroTimer = setTimeout(() => {
+    _shotZeroTimer = null;
+    tickShotClock();
+  }, Math.max(0, remMs));
+
+  if (btLeadMs > 0 && remMs > 0 && _preBuzzedKey !== key) {
+    const leadDelay = Math.max(0, remMs - btLeadMs);
+    _shotPreBuzzTimer = setTimeout(() => {
+      _shotPreBuzzTimer = null;
+      if (!shotState.running || shotState.endAt !== targetEndAt || shotState.updatedAt !== targetUpdatedAt) return;
+      if (_preBuzzedKey === key) return;
+      _preBuzzedKey = key;
+      _lastAutoBuzzWallTime = Date.now();
+      playBuzzAudioOnly();
+    }, leadDelay);
+  }
+}
+
 function syncShotTicker() {
   if (shotState.running && shotState.endAt != null) {
     if (!_shotTickTimer) {
       _shotTickTimer = setInterval(tickShotClock, 100);
     }
+    scheduleShotExactTimers();
   } else {
+    clearShotExactTimers();
     if (_shotTickTimer) {
       clearInterval(_shotTickTimer);
       _shotTickTimer = null;
@@ -1131,7 +1268,10 @@ function tickShotClock() {
     const wasCommander = (shotState.updatedBy === myClientId);
     const expiredEndAt = shotState.endAt;
     const expiredUpdatedAt = shotState.updatedAt;
+    const expiredKey = String(expiredEndAt) + '_' + String(expiredUpdatedAt);
+    const alreadyPreBuzzed = (_preBuzzedKey === expiredKey);
 
+    clearShotExactTimers();
     shotState = {
       running: false,
       remainingMs: 0,
@@ -1147,11 +1287,16 @@ function tickShotClock() {
     renderClock();
 
     let buzzTs = now;
-    if (Date.now() - _lastAutoBuzzWallTime > 1500) {
+    if (!alreadyPreBuzzed && (Date.now() - _lastAutoBuzzWallTime > 1500)) {
       _lastAutoBuzzWallTime = Date.now();
       _buzzSeen = true;
       window.lastBuzzTime = buzzTs;
       playBuzz();
+      bc.postMessage({ type: 'buzz', user: fbUser, kind: 'shot', timestamp: buzzTs });
+    } else if (alreadyPreBuzzed) {
+      _lastAutoBuzzWallTime = Date.now();
+      _buzzSeen = true;
+      window.lastBuzzTime = buzzTs;
       bc.postMessage({ type: 'buzz', user: fbUser, kind: 'shot', timestamp: buzzTs });
     }
 
@@ -1394,43 +1539,179 @@ document.addEventListener('touchstart', requestWakeLock, { once: true, passive: 
 document.addEventListener('click', requestWakeLock, { once: true, passive: true });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().then(syncBtKeepAlive).catch(() => {});
+    } else {
+      syncBtKeepAlive();
+    }
     if (shotState.running && shotState.endAt != null) {
       tickShotClock();
+      scheduleShotExactTimers();
     }
     requestWakeLock();
   }
 });
 
-// ── Audio ──
+// ── Low-Latency Web Audio Buzzer + BT Keep-Alive & Offset Controls ──
+const BUZZER_TRIM_SEC = 0.038;
 const AudioCtx = window.AudioContext || window.webkitAudioContext;
 let audioCtx = null;
+let _buzzRawArrayBuf = null;
+let _buzzBuffer = null;
+let _buzzDecodePromise = null;
+let _btKeepAliveOsc = null;
+let _btKeepAliveGain = null;
 const _buzzAudio = new Audio('/buzzer.mp3');
 _buzzAudio.preload = 'auto';
 _buzzAudio.load();
 let _audioWarmed = false;
 
+fetch('/buzzer.mp3')
+  .then(r => (r.ok ? r.arrayBuffer() : null))
+  .then(buf => {
+    if (!buf) return;
+    _buzzRawArrayBuf = buf;
+    tryDecodeBuzzBuffer();
+  })
+  .catch(() => {});
+
+function tryDecodeBuzzBuffer() {
+  if (!audioCtx || !_buzzRawArrayBuf || _buzzBuffer || _buzzDecodePromise) return;
+  try {
+    const copy = _buzzRawArrayBuf.slice(0);
+    _buzzDecodePromise = audioCtx.decodeAudioData(copy)
+      .then(decoded => { _buzzBuffer = decoded; })
+      .catch(() => { _buzzDecodePromise = null; });
+  } catch (e) {}
+}
+
+function syncBtKeepAlive() {
+  if (!audioCtx) return;
+  if (btKeepAliveEnabled && audioCtx.state === 'running') {
+    if (_btKeepAliveOsc) return;
+    try {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 20;
+      gain.gain.value = 0.00002;
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      _btKeepAliveOsc = osc;
+      _btKeepAliveGain = gain;
+    } catch (e) {}
+  } else if (_btKeepAliveOsc) {
+    try { _btKeepAliveOsc.stop(); } catch (e) {}
+    try { _btKeepAliveOsc.disconnect(); } catch (e) {}
+    try { if (_btKeepAliveGain) _btKeepAliveGain.disconnect(); } catch (e) {}
+    _btKeepAliveOsc = null;
+    _btKeepAliveGain = null;
+  }
+}
+
+function ensureAudioCtx() {
+  if (!AudioCtx) return null;
+  if (!audioCtx) {
+    try {
+      audioCtx = new AudioCtx({ latencyHint: 'interactive' });
+    } catch (e) {
+      audioCtx = new AudioCtx();
+    }
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().then(syncBtKeepAlive).catch(() => {});
+  } else {
+    syncBtKeepAlive();
+  }
+  tryDecodeBuzzBuffer();
+  return audioCtx;
+}
+
 function getAudio() {
-  if (!audioCtx) audioCtx = new AudioCtx();
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const ctx = ensureAudioCtx();
   if (!_audioWarmed) {
     _audioWarmed = true;
     _buzzAudio.volume = 0;
     _buzzAudio.play().then(() => {
       _buzzAudio.pause();
-      _buzzAudio.currentTime = 0;
+      _buzzAudio.currentTime = BUZZER_TRIM_SEC;
       _buzzAudio.volume = 1.0;
     }).catch(() => { _audioWarmed = false; });
   }
-  return audioCtx;
+  return ctx;
 }
 document.addEventListener('touchstart', () => getAudio(), { once: true, passive: true });
 document.addEventListener('click',      () => getAudio(), { once: true, passive: true });
-function playBuzz() { 
+
+function playBuzzAudioOnly() {
   _buzzSeen = true;
-  _buzzAudio.currentTime = 0; 
-  _buzzAudio.volume = 1.0; 
-  _buzzAudio.play().catch(() => {}); 
+  if (AudioCtx && !audioCtx) ensureAudioCtx();
+  if (audioCtx && _buzzBuffer) {
+    if (audioCtx.state === 'suspended') audioCtx.resume().then(syncBtKeepAlive).catch(() => {});
+    try {
+      const src = audioCtx.createBufferSource();
+      src.buffer = _buzzBuffer;
+      src.connect(audioCtx.destination);
+      const offset = Math.min(BUZZER_TRIM_SEC, Math.max(0, _buzzBuffer.duration - 0.1));
+      src.start(0, offset);
+      return;
+    } catch (e) {}
+  }
+  try { _buzzAudio.currentTime = BUZZER_TRIM_SEC; } catch (e) { _buzzAudio.currentTime = 0; }
+  _buzzAudio.volume = 1.0;
+  _buzzAudio.play().catch(() => {});
 }
+
+function playBuzz() {
+  playBuzzAudioOnly();
+}
+
+function renderBtAudioUI() {
+  const valEl = document.getElementById('btLeadVal');
+  const slider = document.getElementById('btLeadSlider');
+  const kaBtn = document.getElementById('btKeepAliveBtn');
+  if (valEl) valEl.textContent = btLeadMs + ' ms';
+  if (slider && String(slider.value) !== String(btLeadMs)) slider.value = btLeadMs;
+  document.querySelectorAll('.bt-preset-btn').forEach(b => {
+    b.classList.toggle('active', Number(b.getAttribute('data-ms')) === btLeadMs);
+  });
+  if (kaBtn) {
+    kaBtn.textContent = btKeepAliveEnabled ? 'BT Keep-Alive: ON' : 'BT Keep-Alive: OFF';
+    kaBtn.classList.toggle('off', !btKeepAliveEnabled);
+  }
+}
+
+function setBtAudioLead(ms) {
+  const parsed = Math.max(0, Math.min(500, parseInt(ms, 10) || 0));
+  btLeadMs = parsed;
+  safeSetLS('hc_bt_audio_lead_ms', String(btLeadMs));
+  ensureAudioCtx();
+  renderBtAudioUI();
+  scheduleShotExactTimers();
+}
+
+function toggleBtKeepAlive(e) {
+  if (e) e.stopPropagation();
+  btKeepAliveEnabled = !btKeepAliveEnabled;
+  safeSetLS('hc_bt_keepalive', btKeepAliveEnabled ? 'true' : 'false');
+  ensureAudioCtx();
+  syncBtKeepAlive();
+  renderBtAudioUI();
+}
+
+window.addEventListener('storage', (e) => {
+  if (e.key === 'hc_bt_audio_lead_ms') {
+    btLeadMs = Math.max(0, Math.min(500, parseInt(e.newValue || '0', 10) || 0));
+    renderBtAudioUI();
+    scheduleShotExactTimers();
+  } else if (e.key === 'hc_bt_keepalive') {
+    btKeepAliveEnabled = (e.newValue !== 'false');
+    syncBtKeepAlive();
+    renderBtAudioUI();
+  }
+});
+renderBtAudioUI();
 
 // ── Keyboard Shortcuts ──
 document.addEventListener('keydown', (e) => {
@@ -1507,7 +1788,7 @@ function connectSSE() {
       const msg = snapshot.val();
       if (!msg) return;
       if (msg.kind === 'shot' && msg.timestamp > (window.lastBuzzTime || 0)) {
-        if (shotSeconds === 0 && !shotRunning && (Date.now() - _lastAutoBuzzWallTime < 1500)) {
+        if (Date.now() - _lastAutoBuzzWallTime < 1500) {
           window.lastBuzzTime = msg.timestamp;
           return;
         }
@@ -1553,7 +1834,7 @@ function connectSSE() {
           renderClock();
         }
       } else if (msg.type === 'buzz' && msg.kind === 'shot') {
-        if (shotSeconds === 0 && !shotRunning && (Date.now() - _lastAutoBuzzWallTime < 1500)) return;
+        if (Date.now() - _lastAutoBuzzWallTime < 1500) return;
         if (msg.timestamp && msg.timestamp <= (window.lastBuzzTime || 0)) return;
         _buzzSeen = true;
         window.lastBuzzTime = msg.timestamp || serverNow();

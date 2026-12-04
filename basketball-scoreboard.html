@@ -762,6 +762,7 @@ body.light .reset-btn:hover { background:#fee2e2; }
     <button class="mode-toggle" id="fsToggle" onclick="toggleFullscreen()">⛶ Fullscreen</button>
     <button class="mode-toggle" id="modeToggle" onclick="toggleMode()">☀️ Light Mode</button>
     <button class="mode-toggle" id="audioToggle" onclick="toggleLocalAudio()">Tablet Sound: On</button>
+    <button class="mode-toggle" id="btLeadToggle" onclick="cycleBtLead()" title="Pre-fire shot clock buzzer to compensate for Bluetooth speaker lag">BT Sync: 0ms</button>
     <label class="mode-toggle" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;border-color:var(--orange);color:var(--orange);padding:6px 12px;border-radius:6px;font-family:'Barlow Condensed',sans-serif;font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;margin:0;">
       <input type="checkbox" id="aiSyncToggle" onchange="toggleAiSync(this.checked)" style="accent-color:var(--orange);cursor:pointer;width:14px;height:14px;margin:0;">
       🤖 AI Sync
@@ -2049,7 +2050,27 @@ function clearLogos() {
   console.log('✅ Logo cache cleared. Re-upload logos to apply new high-res versions.');
 }
 
-// ── BUZZER SOUNDS ──────────────────────────────────────────
+// ── LOW-LATENCY WEB AUDIO BUZZER + BT KEEP-ALIVE & LEAD ──
+const BUZZER_TRIM_SEC = 0.038;
+const BT_LEAD_STEPS = [0, 150, 200, 250, 300, 350, 400];
+function safeGetLS(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function safeSetLS(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+const _btLeadParam = urlParams.get('btlead');
+let btLeadMs = Math.max(0, Math.min(500, parseInt(_btLeadParam != null ? _btLeadParam : (safeGetLS('hc_bt_audio_lead_ms') || '0'), 10) || 0));
+let btKeepAliveEnabled = safeGetLS('hc_bt_keepalive') !== 'false';
+
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+let _buzzRawArrayBuf = null;
+let _buzzBuffer = null;
+let _buzzDecodePromise = null;
+let _btKeepAliveOsc = null;
+let _btKeepAliveGain = null;
+let _audioWarmed = false;
+let _shotPreBuzzTimer = null;
+let _shotZeroTimer = null;
+let _preBuzzedKey = null;
+
 // Preload both buzzer instances once at startup — eliminates per-trigger
 // network download so the sound fires as soon as the SSE event arrives.
 const _gameBuzzer = new Audio('/buzzer.mp3');
@@ -2060,26 +2081,94 @@ const _shotBuzzer = new Audio('/buzzer.mp3');
 _shotBuzzer.volume = 1.0;
 _shotBuzzer.load();
 
+fetch('/buzzer.mp3')
+  .then(r => (r.ok ? r.arrayBuffer() : null))
+  .then(buf => {
+    if (!buf) return;
+    _buzzRawArrayBuf = buf;
+    tryDecodeBuzzBuffer();
+  })
+  .catch(() => {});
+
+function tryDecodeBuzzBuffer() {
+  if (!audioCtx || !_buzzRawArrayBuf || _buzzBuffer || _buzzDecodePromise) return;
+  try {
+    const copy = _buzzRawArrayBuf.slice(0);
+    _buzzDecodePromise = audioCtx.decodeAudioData(copy)
+      .then(decoded => { _buzzBuffer = decoded; })
+      .catch(() => { _buzzDecodePromise = null; });
+  } catch (e) {}
+}
+
+function syncBtKeepAlive() {
+  if (!audioCtx) return;
+  const shouldRun = btKeepAliveEnabled && !localAudioMuted && audioCtx.state === 'running';
+  if (shouldRun) {
+    if (_btKeepAliveOsc) return;
+    try {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 20;
+      gain.gain.value = 0.00002;
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      _btKeepAliveOsc = osc;
+      _btKeepAliveGain = gain;
+    } catch (e) {}
+  } else if (_btKeepAliveOsc) {
+    try { _btKeepAliveOsc.stop(); } catch (e) {}
+    try { _btKeepAliveOsc.disconnect(); } catch (e) {}
+    try { if (_btKeepAliveGain) _btKeepAliveGain.disconnect(); } catch (e) {}
+    _btKeepAliveOsc = null;
+    _btKeepAliveGain = null;
+  }
+}
+
+function ensureAudioCtx() {
+  if (!AudioCtx) return null;
+  if (!audioCtx) {
+    try { audioCtx = new AudioCtx({ latencyHint: 'interactive' }); }
+    catch (e) { audioCtx = new AudioCtx(); }
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().then(syncBtKeepAlive).catch(() => {});
+  } else {
+    syncBtKeepAlive();
+  }
+  tryDecodeBuzzBuffer();
+  return audioCtx;
+}
+
 // Unlock preloaded audio on first user interaction (required for mobile/Safari)
 function _unlockBuzzers(){
+  ensureAudioCtx();
+  if (_audioWarmed) return;
+  _audioWarmed = true;
   [_gameBuzzer, _shotBuzzer].forEach(a => {
-    a.play().then(() => { 
-      a.pause(); 
-      a.currentTime = 0; 
-      // Hide banner if successfully unlocked
-      document.getElementById('audioUnlockBanner').style.display = 'none';
-    }).catch(()=>{});
+    a.volume = 0;
+    a.play().then(() => {
+      a.pause();
+      a.currentTime = BUZZER_TRIM_SEC;
+      a.volume = 1.0;
+      const b = document.getElementById('audioUnlockBanner');
+      if (b) b.style.display = 'none';
+    }).catch(() => { _audioWarmed = false; });
   });
 }
 document.addEventListener('touchstart', _unlockBuzzers, { once: true, passive: true });
 document.addEventListener('click',      _unlockBuzzers, { once: true, passive: true });
 
 function unlockAudioManual() {
+  ensureAudioCtx();
   [_gameBuzzer, _shotBuzzer].forEach(a => {
     a.play().then(() => {
       a.pause();
-      a.currentTime = 0;
-      document.getElementById('audioUnlockBanner').style.display = 'none';
+      a.currentTime = BUZZER_TRIM_SEC;
+      a.volume = 1.0;
+      const b = document.getElementById('audioUnlockBanner');
+      if (b) b.style.display = 'none';
       console.log("Audio successfully unlocked manually.");
     }).catch(e => {
       console.warn("Manual unlock failed:", e);
@@ -2092,7 +2181,7 @@ function showAudioUnlock() {
   if (banner) banner.style.display = 'block';
 }
 
-let localAudioMuted = localStorage.getItem('localAudioMuted') === 'true';
+let localAudioMuted = safeGetLS('localAudioMuted') === 'true';
 
 function updateAudioToggleButton() {
   const btn = document.getElementById('audioToggle');
@@ -2105,29 +2194,81 @@ function updateAudioToggleButton() {
 
 function toggleLocalAudio() {
   localAudioMuted = !localAudioMuted;
-  localStorage.setItem('localAudioMuted', localAudioMuted);
+  safeSetLS('localAudioMuted', localAudioMuted);
+  ensureAudioCtx();
+  syncBtKeepAlive();
   updateAudioToggleButton();
 }
 
-// Call updateAudioToggleButton on startup
-window.addEventListener('DOMContentLoaded', updateAudioToggleButton);
+function renderBtLeadToggle() {
+  const btn = document.getElementById('btLeadToggle');
+  if (!btn) return;
+  btn.textContent = btLeadMs > 0 ? (`BT Sync: +${btLeadMs}ms`) : 'BT Sync: 0ms';
+  btn.style.borderColor = btLeadMs > 0 ? 'var(--orange)' : 'var(--border)';
+  btn.style.color = btLeadMs > 0 ? 'var(--orange)' : 'var(--text2)';
+}
 
-function playGameBuzzer(){
+function setBtAudioLead(ms) {
+  btLeadMs = Math.max(0, Math.min(500, parseInt(ms, 10) || 0));
+  safeSetLS('hc_bt_audio_lead_ms', String(btLeadMs));
+  ensureAudioCtx();
+  renderBtLeadToggle();
+  if (typeof scheduleShotExactTimers === 'function') scheduleShotExactTimers();
+}
+
+function cycleBtLead() {
+  const idx = BT_LEAD_STEPS.findIndex(v => v >= btLeadMs);
+  const next = (idx >= 0 && BT_LEAD_STEPS[idx] === btLeadMs)
+    ? BT_LEAD_STEPS[(idx + 1) % BT_LEAD_STEPS.length]
+    : (idx >= 0 ? BT_LEAD_STEPS[idx] : BT_LEAD_STEPS[0]);
+  setBtAudioLead(next);
+}
+
+window.addEventListener('storage', (e) => {
+  if (e.key === 'hc_bt_audio_lead_ms') {
+    btLeadMs = Math.max(0, Math.min(500, parseInt(e.newValue || '0', 10) || 0));
+    renderBtLeadToggle();
+    if (typeof scheduleShotExactTimers === 'function') scheduleShotExactTimers();
+  } else if (e.key === 'hc_bt_keepalive') {
+    btKeepAliveEnabled = (e.newValue !== 'false');
+    syncBtKeepAlive();
+  }
+});
+
+// Call button sync on startup
+window.addEventListener('DOMContentLoaded', () => {
+  updateAudioToggleButton();
+  renderBtLeadToggle();
+});
+
+function playBuzzBufferOrEl(fallbackEl, kindLabel) {
   if (localAudioMuted) return;
-  _gameBuzzer.currentTime = 0;
-  _gameBuzzer.play().catch(e => {
-    console.warn("Local game buzzer blocked, showing unlock banner:", e);
+  if (AudioCtx && !audioCtx) ensureAudioCtx();
+  if (audioCtx && _buzzBuffer) {
+    if (audioCtx.state === 'suspended') audioCtx.resume().then(syncBtKeepAlive).catch(() => {});
+    try {
+      const src = audioCtx.createBufferSource();
+      src.buffer = _buzzBuffer;
+      src.connect(audioCtx.destination);
+      const offset = Math.min(BUZZER_TRIM_SEC, Math.max(0, _buzzBuffer.duration - 0.1));
+      src.start(0, offset);
+      return;
+    } catch (e) {}
+  }
+  try { fallbackEl.currentTime = BUZZER_TRIM_SEC; } catch (e) { fallbackEl.currentTime = 0; }
+  fallbackEl.volume = 1.0;
+  fallbackEl.play().catch(e => {
+    console.warn(`Local ${kindLabel} buzzer blocked, showing unlock banner:`, e);
     showAudioUnlock();
   });
 }
 
+function playGameBuzzer(){
+  playBuzzBufferOrEl(_gameBuzzer, 'game');
+}
+
 function playShotBuzzer(){
-  if (localAudioMuted) return;
-  _shotBuzzer.currentTime = 0;
-  _shotBuzzer.play().catch(e => {
-    console.warn("Local shot buzzer blocked, showing unlock banner:", e);
-    showAudioUnlock();
-  });
+  playBuzzBufferOrEl(_shotBuzzer, 'shot');
 }
 
 
@@ -2270,8 +2411,10 @@ function applyShotClockPacket(d) {
 
   if (running && endAt != null) {
     startLocalShotTick();
+    scheduleShotExactTimers();
     tickShotClock();
   } else {
+    clearShotExactTimers();
     stopLocalShotTick();
     renderShotClock();
   }
@@ -2306,7 +2449,9 @@ function publishShotClock({ running, remainingMs, endAt, nowOverride }) {
 
   if (isRunning && finalEndAt != null) {
     startLocalShotTick();
+    scheduleShotExactTimers();
   } else {
+    clearShotExactTimers();
     stopLocalShotTick();
   }
   renderShotClock();
@@ -2328,8 +2473,40 @@ function publishShotClock({ running, remainingMs, endAt, nowOverride }) {
   return packet;
 }
 
+function clearShotExactTimers() {
+  if (_shotPreBuzzTimer) { clearTimeout(_shotPreBuzzTimer); _shotPreBuzzTimer = null; }
+  if (_shotZeroTimer) { clearTimeout(_shotZeroTimer); _shotZeroTimer = null; }
+}
+
+function scheduleShotExactTimers() {
+  clearShotExactTimers();
+  if (!shotState.running || shotState.endAt == null) return;
+  const targetEndAt = shotState.endAt;
+  const targetUpdatedAt = shotState.updatedAt;
+  const key = String(targetEndAt) + '_' + String(targetUpdatedAt);
+  const remMs = targetEndAt - serverNow();
+
+  _shotZeroTimer = setTimeout(() => {
+    _shotZeroTimer = null;
+    tickShotClock();
+  }, Math.max(0, remMs));
+
+  if (btLeadMs > 0 && remMs > 0 && _preBuzzedKey !== key) {
+    const leadDelay = Math.max(0, remMs - btLeadMs);
+    _shotPreBuzzTimer = setTimeout(() => {
+      _shotPreBuzzTimer = null;
+      if (!shotState.running || shotState.endAt !== targetEndAt || shotState.updatedAt !== targetUpdatedAt) return;
+      if (_preBuzzedKey === key) return;
+      _preBuzzedKey = key;
+      _lastLocalBuzz = Date.now();
+      playShotBuzzer();
+    }, leadDelay);
+  }
+}
+
 function tickShotClock() {
   if (!shotState.running || shotState.endAt == null) {
+    clearShotExactTimers();
     stopLocalShotTick();
     return;
   }
@@ -2338,6 +2515,9 @@ function tickShotClock() {
     const expiredEndAt = shotState.endAt;
     const owner = shotState.updatedBy;
     const preZeroUpdatedAt = shotState.updatedAt;
+    const expiredKey = String(expiredEndAt) + '_' + String(preZeroUpdatedAt);
+    const alreadyPreBuzzed = (_preBuzzedKey === expiredKey);
+    clearShotExactTimers();
     stopLocalShotTick();
 
     shotState.running = false;
@@ -2355,14 +2535,22 @@ function tickShotClock() {
         if (owner === myClientId) {
           if (_fbConnected) {
             finalizeShotZero(expiredEndAt);
-            triggerBuzz('shot');
+            if (!alreadyPreBuzzed) {
+              triggerBuzz('shot');
+            } else {
+              const ts = Date.now();
+              _lastLocalBuzz = ts;
+              window.lastBuzzTime = ts;
+              bc.postMessage({ type: 'buzz', user: fbUser, kind: 'shot', timestamp: ts });
+              db.ref(`buzz/${fbUser}`).set({ kind: 'shot', timestamp: ts }).catch(e => console.error(e));
+            }
           } else {
-            playShotBuzzer();
+            if (!alreadyPreBuzzed) playShotBuzzer();
             bc.postMessage({ type: 'buzz', user: fbUser, kind: 'shot', timestamp: Date.now() });
           }
         } else {
           _lastLocalBuzz = Date.now();
-          playShotBuzzer();
+          if (!alreadyPreBuzzed) playShotBuzzer();
           if (_fbConnected) {
             if (_shotOrphanTimer) clearTimeout(_shotOrphanTimer);
             _shotOrphanTimer = setTimeout(() => {
@@ -2375,7 +2563,13 @@ function tickShotClock() {
           }
         }
       } else if (!_sseConnected) {
-        triggerBuzz('shot');
+        if (!alreadyPreBuzzed) {
+          triggerBuzz('shot');
+        } else {
+          const ts = Date.now();
+          _lastLocalBuzz = ts;
+          bc.postMessage({ type: 'buzz', user: fbUser, kind: 'shot', timestamp: ts });
+        }
       }
     }
     return;
@@ -2409,8 +2603,16 @@ function startLocalShotTick(){
 function stopLocalShotTick(){ clearInterval(_localShotTick); _localShotTick = null; }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && shotState.running && shotState.endAt != null) {
-    tickShotClock();
+  if (document.visibilityState === 'visible') {
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().then(syncBtKeepAlive).catch(() => {});
+    } else {
+      syncBtKeepAlive();
+    }
+    if (shotState.running && shotState.endAt != null) {
+      tickShotClock();
+      scheduleShotExactTimers();
+    }
   }
 });
 
@@ -3222,7 +3424,7 @@ function connectSSE(){
       const msg = snapshot.val();
       if (!msg) return;
       const sinceLocal = Date.now() - _lastLocalBuzz;
-      if(sinceLocal > 600 && msg.timestamp > (window.lastBuzzTime || 0)) {
+      if(sinceLocal > 1500 && msg.timestamp > (window.lastBuzzTime || 0)) {
         window.lastBuzzTime = msg.timestamp;
         if(msg.kind === 'game') playGameBuzzer();
         else playShotBuzzer();
@@ -3291,14 +3493,19 @@ function connectSSE(){
           _lastShotUpdatedAt = shotState.updatedAt;
         }
 
-        // In server mode, server ticks the shot clock: stop redundant local tick
+        // In server mode, server ticks the shot clock: stop redundant local tick, keep exact zero/BT pre-fire timers
         stopLocalShotTick();
+        if (shotState.running && shotState.endAt != null) {
+          scheduleShotExactTimers();
+        } else {
+          clearShotExactTimers();
+        }
         stopLocalGameTick();
         if(S.gameRunning) startLocalGameTick();
         renderAll();
       } else if(msg.type === 'buzz') {
         const sinceLocal = Date.now() - _lastLocalBuzz;
-        if(sinceLocal > 600){
+        if(sinceLocal > 1500){
           if(msg.kind === 'game') playGameBuzzer();
           else playShotBuzzer();
         }

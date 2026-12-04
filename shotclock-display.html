@@ -156,6 +156,20 @@ html, body {
   transition:color 0.2s, border-color 0.2s;
 }
 #fsBtn:hover { color:#fff; border-color:rgba(255,255,255,0.4); }
+#btLeadBtn {
+  position:fixed; bottom:2vh; right:calc(2vw + clamp(40px,6.5vh,60px)); z-index:200;
+  height:clamp(32px,5vh,48px); padding:0 12px;
+  border-radius:999px;
+  background:rgba(0,0,0,0.55); border:1px solid rgba(255,255,255,0.14);
+  color:rgba(255,255,255,0.55); font-family:'Barlow Condensed', sans-serif;
+  font-size:clamp(12px,2.2vh,16px); font-weight:800; letter-spacing:0.5px;
+  cursor:pointer; display:flex; align-items:center; justify-content:center;
+  transition:color 0.2s, border-color 0.2s, background 0.2s;
+}
+#btLeadBtn:hover { color:#fff; border-color:rgba(255,255,255,0.4); }
+#btLeadBtn.active {
+  color:#f5c842; border-color:rgba(245,200,66,0.55); background:rgba(245,200,66,0.12);
+}
 </style>
 </head>
 <body>
@@ -177,6 +191,7 @@ html, body {
   </div>
 </div>
 
+<button id="btLeadBtn" type="button" onclick="cycleBtLead()" title="Pre-fire shot clock buzzer to compensate for Bluetooth speaker lag">BT 0ms</button>
 <button id="fsBtn" onclick="toggleFullscreen()">⛶</button>
 
 <script>
@@ -184,6 +199,9 @@ html, body {
 
 function safeGetLS(k) {
   try { return localStorage.getItem(k); } catch (e) { return null; }
+}
+function safeSetLS(k, v) {
+  try { localStorage.setItem(k, v); } catch (e) {}
 }
 function getSessionFromCookie() {
   try {
@@ -249,6 +267,9 @@ let shotState = {
 let _lastShotUpdatedAt = 0;
 let _lastLocalShotCmdTime = 0;
 let _shotTickTimer = null;
+let _shotPreBuzzTimer = null;
+let _shotZeroTimer = null;
+let _preBuzzedKey = null;
 let _shotFallbackDone = false;
 let _sseConnected = false;
 
@@ -256,6 +277,10 @@ let _lastBuzzTime = Date.now();
 let _buzzSeen = false;
 let _lastAutoBuzzWallTime = 0;
 let _lastRenderedRunning = null;
+
+const _btLeadParam = urlParams.get('btlead');
+let btLeadMs = Math.max(0, Math.min(500, parseInt(_btLeadParam != null ? _btLeadParam : (safeGetLS('hc_bt_audio_lead_ms') || '0'), 10) || 0));
+let btKeepAliveEnabled = safeGetLS('hc_bt_keepalive') !== 'false';
 
 function applyShotClockData(d) {
   if (!d) return;
@@ -281,6 +306,38 @@ function applyShotClockData(d) {
   shotSeconds = sec;
   render();
   syncShotTicker();
+  scheduleShotExactTimers();
+}
+
+function clearShotExactTimers() {
+  if (_shotPreBuzzTimer) { clearTimeout(_shotPreBuzzTimer); _shotPreBuzzTimer = null; }
+  if (_shotZeroTimer) { clearTimeout(_shotZeroTimer); _shotZeroTimer = null; }
+}
+
+function scheduleShotExactTimers() {
+  clearShotExactTimers();
+  if (!shotState.running || shotState.endAt == null) return;
+  const targetEndAt = shotState.endAt;
+  const targetUpdatedAt = shotState.updatedAt;
+  const key = String(targetEndAt) + '_' + String(targetUpdatedAt);
+  const remMs = targetEndAt - serverNow();
+
+  _shotZeroTimer = setTimeout(() => {
+    _shotZeroTimer = null;
+    tickShotClock();
+  }, Math.max(0, remMs));
+
+  if (btLeadMs > 0 && remMs > 0 && _preBuzzedKey !== key) {
+    const leadDelay = Math.max(0, remMs - btLeadMs);
+    _shotPreBuzzTimer = setTimeout(() => {
+      _shotPreBuzzTimer = null;
+      if (!shotState.running || shotState.endAt !== targetEndAt || shotState.updatedAt !== targetUpdatedAt) return;
+      if (_preBuzzedKey === key) return;
+      _preBuzzedKey = key;
+      _lastAutoBuzzWallTime = Date.now();
+      playBuzzAudioOnly();
+    }, leadDelay);
+  }
 }
 
 function syncShotTicker() {
@@ -288,7 +345,9 @@ function syncShotTicker() {
     if (!_shotTickTimer) {
       _shotTickTimer = setInterval(tickShotClock, 100);
     }
+    scheduleShotExactTimers();
   } else {
+    clearShotExactTimers();
     if (_shotTickTimer) {
       clearInterval(_shotTickTimer);
       _shotTickTimer = null;
@@ -306,6 +365,9 @@ function tickShotClock() {
   const displaySec = getShotDisplaySeconds(remMs);
 
   if (now >= shotState.endAt || remMs <= 0) {
+    const expiredKey = String(shotState.endAt) + '_' + String(shotState.updatedAt);
+    const alreadyPreBuzzed = (_preBuzzedKey === expiredKey);
+    clearShotExactTimers();
     shotState = {
       running: false,
       remainingMs: 0,
@@ -318,11 +380,16 @@ function tickShotClock() {
     shotSeconds = 0;
     syncShotTicker();
     render();
-    if (Date.now() - _lastAutoBuzzWallTime > 1500) {
+    triggerBuzzFlash();
+    if (!alreadyPreBuzzed && (Date.now() - _lastAutoBuzzWallTime > 1500)) {
       _lastAutoBuzzWallTime = Date.now();
       _buzzSeen = true;
       _lastBuzzTime = now;
-      playBuzz();
+      playBuzzAudioOnly();
+    } else if (alreadyPreBuzzed) {
+      _lastAutoBuzzWallTime = Date.now();
+      _buzzSeen = true;
+      _lastBuzzTime = now;
     }
     return;
   }
@@ -366,10 +433,11 @@ bc.onmessage = (e) => {
       }
     }
   } else if (msg.type === 'buzz') {
-    if (msg.kind === 'shot' && msg.timestamp > _lastBuzzTime) {
-      if (shotSeconds === 0 && !shotRunning && (Date.now() - _lastAutoBuzzWallTime < 1500)) return;
+    if (msg.kind === 'shot') {
+      if (Date.now() - _lastAutoBuzzWallTime < 1500) return;
+      if (msg.timestamp && msg.timestamp <= _lastBuzzTime) return;
       _buzzSeen = true;
-      _lastBuzzTime = msg.timestamp;
+      _lastBuzzTime = msg.timestamp || serverNow();
       playBuzz();
     }
   }
@@ -391,51 +459,140 @@ document.addEventListener('touchstart', requestWakeLock, { once: true, passive: 
 document.addEventListener('click', requestWakeLock, { once: true, passive: true });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().then(syncBtKeepAlive).catch(() => {});
+    } else {
+      syncBtKeepAlive();
+    }
     if (shotState.running && shotState.endAt != null) {
       tickShotClock();
+      scheduleShotExactTimers();
     }
     requestWakeLock();
   }
 });
 
-// ── Audio ──
+// ── Low-Latency Web Audio Buzzer + BT Keep-Alive ──
+const BUZZER_TRIM_SEC = 0.038;
 const AudioCtx = window.AudioContext || window.webkitAudioContext;
 let audioCtx = null;
+let _buzzRawArrayBuf = null;
+let _buzzBuffer = null;
+let _buzzDecodePromise = null;
+let _btKeepAliveOsc = null;
+let _btKeepAliveGain = null;
 const _buzzAudio = new Audio('/buzzer.mp3');
 _buzzAudio.preload = 'auto';
 _buzzAudio.load();
+let _audioWarmed = false;
+
+fetch('/buzzer.mp3')
+  .then(r => (r.ok ? r.arrayBuffer() : null))
+  .then(buf => {
+    if (!buf) return;
+    _buzzRawArrayBuf = buf;
+    tryDecodeBuzzBuffer();
+  })
+  .catch(() => {});
+
+function tryDecodeBuzzBuffer() {
+  if (!audioCtx || !_buzzRawArrayBuf || _buzzBuffer || _buzzDecodePromise) return;
+  try {
+    const copy = _buzzRawArrayBuf.slice(0);
+    _buzzDecodePromise = audioCtx.decodeAudioData(copy)
+      .then(decoded => { _buzzBuffer = decoded; })
+      .catch(() => { _buzzDecodePromise = null; });
+  } catch (e) {}
+}
+
+function syncBtKeepAlive() {
+  if (!audioCtx) return;
+  if (btKeepAliveEnabled && audioCtx.state === 'running') {
+    if (_btKeepAliveOsc) return;
+    try {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 20;
+      gain.gain.value = 0.00002;
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      _btKeepAliveOsc = osc;
+      _btKeepAliveGain = gain;
+    } catch (e) {}
+  } else if (_btKeepAliveOsc) {
+    try { _btKeepAliveOsc.stop(); } catch (e) {}
+    try { _btKeepAliveOsc.disconnect(); } catch (e) {}
+    try { if (_btKeepAliveGain) _btKeepAliveGain.disconnect(); } catch (e) {}
+    _btKeepAliveOsc = null;
+    _btKeepAliveGain = null;
+  }
+}
+
+function ensureAudioCtx() {
+  if (!AudioCtx) return null;
+  if (!audioCtx) {
+    try {
+      audioCtx = new AudioCtx({ latencyHint: 'interactive' });
+    } catch (e) {
+      audioCtx = new AudioCtx();
+    }
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().then(syncBtKeepAlive).catch(() => {});
+  } else {
+    syncBtKeepAlive();
+  }
+  tryDecodeBuzzBuffer();
+  return audioCtx;
+}
 
 function initAudio() {
-  try {
-    if (!audioCtx) audioCtx = new AudioCtx();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-  } catch(e) { console.warn("AudioContext init error:", e); }
-
-  try {
-    // Pre-warm buzzer audio in hardware buffer
-    _buzzAudio.volume = 0;
-    _buzzAudio.play().then(() => { 
-      _buzzAudio.pause(); 
-      _buzzAudio.currentTime = 0; 
-      _buzzAudio.volume = 1.0;
-    }).catch(() => {});
-  } catch(e) { console.warn("Audio pre-warm error:", e); }
-
+  ensureAudioCtx();
+  if (!_audioWarmed) {
+    _audioWarmed = true;
+    try {
+      _buzzAudio.volume = 0;
+      _buzzAudio.play().then(() => {
+        _buzzAudio.pause();
+        _buzzAudio.currentTime = BUZZER_TRIM_SEC;
+        _buzzAudio.volume = 1.0;
+      }).catch(() => { _audioWarmed = false; });
+    } catch (e) { _audioWarmed = false; }
+  }
   requestWakeLock();
   const unlockEl = document.getElementById('unlock');
   if (unlockEl) unlockEl.style.display = 'none';
 }
 
 document.addEventListener('touchstart', () => {
-  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-}, { passive: true });
+  ensureAudioCtx();
+}, { once: true, passive: true });
+document.addEventListener('click', () => {
+  ensureAudioCtx();
+}, { once: true, passive: true });
 
-function playBuzz() {
+function playBuzzAudioOnly() {
   _buzzSeen = true;
-  _buzzAudio.currentTime = 0;
+  if (AudioCtx && !audioCtx) ensureAudioCtx();
+  if (audioCtx && _buzzBuffer) {
+    if (audioCtx.state === 'suspended') audioCtx.resume().then(syncBtKeepAlive).catch(() => {});
+    try {
+      const src = audioCtx.createBufferSource();
+      src.buffer = _buzzBuffer;
+      src.connect(audioCtx.destination);
+      const offset = Math.min(BUZZER_TRIM_SEC, Math.max(0, _buzzBuffer.duration - 0.1));
+      src.start(0, offset);
+      return;
+    } catch (e) {}
+  }
+  try { _buzzAudio.currentTime = BUZZER_TRIM_SEC; } catch (e) { _buzzAudio.currentTime = 0; }
   _buzzAudio.volume = 1.0;
   _buzzAudio.play().catch(() => {});
-  // Flash screen
+}
+
+function triggerBuzzFlash() {
   const fl = document.getElementById('buzzFlash');
   if (fl) {
     fl.classList.remove('flash');
@@ -443,6 +600,44 @@ function playBuzz() {
     fl.classList.add('flash');
   }
 }
+
+function playBuzz() {
+  playBuzzAudioOnly();
+  triggerBuzzFlash();
+}
+
+const BT_LEAD_STEPS = [0, 150, 200, 250, 300, 350, 400];
+function renderBtLeadBtn() {
+  const btn = document.getElementById('btLeadBtn');
+  if (!btn) return;
+  btn.textContent = btLeadMs > 0 ? (`BT +${btLeadMs}ms`) : 'BT 0ms';
+  btn.classList.toggle('active', btLeadMs > 0);
+}
+function setBtAudioLead(ms) {
+  btLeadMs = Math.max(0, Math.min(500, parseInt(ms, 10) || 0));
+  safeSetLS('hc_bt_audio_lead_ms', String(btLeadMs));
+  ensureAudioCtx();
+  renderBtLeadBtn();
+  scheduleShotExactTimers();
+}
+function cycleBtLead() {
+  const idx = BT_LEAD_STEPS.findIndex(v => v >= btLeadMs);
+  const next = (idx >= 0 && BT_LEAD_STEPS[idx] === btLeadMs)
+    ? BT_LEAD_STEPS[(idx + 1) % BT_LEAD_STEPS.length]
+    : (idx >= 0 ? BT_LEAD_STEPS[idx] : BT_LEAD_STEPS[0]);
+  setBtAudioLead(next);
+}
+window.addEventListener('storage', (e) => {
+  if (e.key === 'hc_bt_audio_lead_ms') {
+    btLeadMs = Math.max(0, Math.min(500, parseInt(e.newValue || '0', 10) || 0));
+    renderBtLeadBtn();
+    scheduleShotExactTimers();
+  } else if (e.key === 'hc_bt_keepalive') {
+    btKeepAliveEnabled = (e.newValue !== 'false');
+    syncBtKeepAlive();
+  }
+});
+renderBtLeadBtn();
 
 // ── Render ──
 function render() {
@@ -513,7 +708,7 @@ function connectSSE() {
     db.ref(`buzz/${fbUser}`).on('value', snapshot => {
       const msg = snapshot.val();
       if (!msg || msg.timestamp <= _lastBuzzTime) return;
-      if (shotSeconds === 0 && !shotRunning && (Date.now() - _lastAutoBuzzWallTime < 1500)) {
+      if (Date.now() - _lastAutoBuzzWallTime < 1500) {
         _lastBuzzTime = msg.timestamp;
         return;
       }
@@ -566,7 +761,7 @@ function connectSSE() {
           }
         }
       } else if (msg.type === 'buzz' && msg.kind === 'shot') {
-        if (shotSeconds === 0 && !shotRunning && (Date.now() - _lastAutoBuzzWallTime < 1500)) return;
+        if (Date.now() - _lastAutoBuzzWallTime < 1500) return;
         if (msg.timestamp && msg.timestamp <= _lastBuzzTime) return;
         _buzzSeen = true;
         _lastBuzzTime = msg.timestamp || serverNow();
