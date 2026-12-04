@@ -526,7 +526,7 @@ function applyStreamData(data) {
     _lastDedicatedShotCamTime = Date.now();
   }
   if (data.shotClockStream !== undefined) {
-    if (role === 'shot' || !isLocalShotOnly || Date.now() - _lastDedicatedShotCamTime > 45000) {
+    if (role === 'shot' || Date.now() - _lastDedicatedShotCamTime > 45000) {
       S.shotClockStream = data.shotClockStream;
     }
   }
@@ -539,7 +539,7 @@ function applyStreamData(data) {
       if (data.enabledCrops.period === false) S.periodStream = null;
     }
     if (data.enabledCrops.shot === false) {
-      if (role === 'shot' || !isLocalShotOnly || Date.now() - _lastDedicatedShotCamTime > 45000) {
+      if (role === 'shot' || Date.now() - _lastDedicatedShotCamTime > 45000) {
         S.shotClockStream = null;
       }
     }
@@ -554,6 +554,80 @@ function getEffState() {
 
 let _lastLocalMsgTime = 0;
 let _lastStateMsgTime = 0;
+let _serverTimeOffset = 0;
+function serverNow() { return Date.now() + _serverTimeOffset; }
+
+let _shotState = { running: false, remainingMs: 24000, endAt: null, seconds: 24, updatedAt: 0 };
+let _shotTimer = null;
+
+function getShotRemainingMs(st) {
+  if (st.running && st.endAt != null) {
+    return Math.max(0, st.endAt - serverNow());
+  }
+  if (st.remainingMs != null) return Math.max(0, st.remainingMs);
+  return Math.max(0, (st.seconds != null ? st.seconds : 24) * 1000);
+}
+
+function getShotDisplaySeconds(remMs) {
+  return Math.max(0, Math.ceil(remMs / 1000));
+}
+
+function updateShotClockFromState(forceRender) {
+  const remMs = getShotRemainingMs(_shotState);
+  const sec = getShotDisplaySeconds(remMs);
+  const prevSec = S.shotSeconds;
+  const prevRunning = S.shotRunning;
+  const nextRunning = !!(_shotState.running && remMs > 0);
+  if (!nextRunning && _shotState.running && remMs === 0) {
+    _shotState.running = false;
+    _shotState.remainingMs = 0;
+    _shotState.endAt = null;
+    _shotState.seconds = 0;
+  }
+  S.shotSeconds = sec;
+  S.shotRunning = nextRunning;
+  if (forceRender || sec !== prevSec || nextRunning !== prevRunning) {
+    renderClocks();
+  }
+}
+
+function syncShotTimer() {
+  if (_shotState.running && _shotState.endAt != null) {
+    if (!_shotTimer) {
+      _shotTimer = setInterval(() => {
+        if (!_shotState.running || _shotState.endAt == null) {
+          clearInterval(_shotTimer);
+          _shotTimer = null;
+          return;
+        }
+        updateShotClockFromState(false);
+      }, 100);
+    }
+  } else if (_shotTimer) {
+    clearInterval(_shotTimer);
+    _shotTimer = null;
+  }
+}
+
+function applyShotClockData(d) {
+  if (!d || (d.updatedAt != null && d.updatedAt < _shotState.updatedAt)) return;
+  _shotState = {
+    running: !!d.running,
+    remainingMs: d.remainingMs != null ? Math.max(0, d.remainingMs) : (d.seconds != null ? Math.max(0, d.seconds * 1000) : _shotState.remainingMs),
+    endAt: d.endAt != null ? d.endAt : null,
+    seconds: d.seconds != null ? d.seconds : getShotDisplaySeconds(d.remainingMs != null ? d.remainingMs : 24000),
+    updatedAt: d.updatedAt != null ? d.updatedAt : 1
+  };
+  updateShotClockFromState(true);
+  syncShotTimer();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && _shotState.updatedAt > 0) {
+    updateShotClockFromState(true);
+    syncShotTimer();
+  }
+});
 
 function hasStateNonClockChanged(oldS, newD) {
   if (!oldS || !newD) return true;
@@ -585,6 +659,17 @@ function applyStateMessage(msgData) {
   }
   const nonClockChanged = hasStateNonClockChanged(S, msgData);
   S = { ...S, ...msgData };
+  if (_shotState.updatedAt > 0) {
+    const remMs = getShotRemainingMs(_shotState);
+    S.shotSeconds = getShotDisplaySeconds(remMs);
+    S.shotRunning = !!(_shotState.running && remMs > 0);
+  } else if (msgData.shotEndAt !== undefined || msgData.shotRemainingMs !== undefined) {
+    const remMs = (msgData.shotRunning && msgData.shotEndAt != null)
+      ? Math.max(0, msgData.shotEndAt - serverNow())
+      : (msgData.shotRemainingMs != null ? Math.max(0, msgData.shotRemainingMs) : (msgData.shotSeconds != null ? msgData.shotSeconds * 1000 : S.shotSeconds * 1000));
+    S.shotSeconds = getShotDisplaySeconds(remMs);
+    if (msgData.shotRunning !== undefined) S.shotRunning = !!(msgData.shotRunning && remMs > 0);
+  }
   if (nonClockChanged) {
     render();
   } else {
@@ -596,9 +681,11 @@ function applyStateMessage(msgData) {
 const bc = new BroadcastChannel('hc_scoreboard_sync');
 bc.onmessage = (e) => {
   const msg = e.data;
-  if (!msg) return;
-  _lastLocalMsgTime = Date.now();
-  if (msg.type === 'state') {
+  if (!msg || (msg.user && msg.user !== fbUser)) return;
+  if (msg.type === 'shotclock') {
+    applyShotClockData(msg.data);
+  } else if (msg.type === 'state') {
+    _lastLocalMsgTime = Date.now();
     applyStateMessage(msg.data);
   } else if (msg.type === 'stream') {
     applyStreamData(msg.data);
@@ -630,7 +717,7 @@ function startLocalTick(){
   localTick = setInterval(()=>{
     if(Date.now() - _lastStateMsgTime < 3000) return;
     if(S.gameRunning && S.gameSeconds > 0){ S.gameSeconds--; renderClocks(); }
-    if(S.shotRunning && S.shotSeconds > 0){ S.shotSeconds--; renderClocks(); }
+    if(_shotState.updatedAt === 0 && S.shotRunning && S.shotSeconds > 0){ S.shotSeconds--; renderClocks(); }
   }, 1000);
 }
 function stopLocalTick(){ clearInterval(localTick); localTick = null; }
@@ -829,10 +916,17 @@ document.addEventListener('fullscreenchange',()=>{ const btn=document.getElement
 function playGameBuzzer(){ const a=new Audio('/buzzer.mp3'); a.volume=1.0; a.play().catch(()=>{}); }
 function playShotBuzzer(){ const a=new Audio('/buzzer.mp3'); a.volume=1.0; a.play().catch(()=>{}); }
 
-let _lastBuzzTime = 0;
+let _lastBuzzTime = Date.now();
 
 function connectSSE(){
   if (useFirebase && db) {
+    db.ref('.info/serverTimeOffset').on('value', s => {
+      _serverTimeOffset = s.val() || 0;
+    });
+    db.ref(`shotclock/${fbUser}`).on('value', snapshot => {
+      const d = snapshot.val();
+      if (d) applyShotClockData(d);
+    });
     db.ref(`states/${fbUser}`).on('value', snapshot => {
       if (Date.now() - _lastLocalMsgTime < 2000) return;
       const d = snapshot.val();
@@ -875,13 +969,14 @@ function connectSSE(){
 }
 
 if (useFirebase && db) {
+  connectSSE();
   db.ref(`states/${fbUser}`).once('value').then(snapshot => {
     const data = snapshot.val();
-    if (data) { S = {...DEF, ...data}; render(); syncLocalTick(); }
-  }).catch(()=>{}).finally(()=>{ connectSSE(); });
+    if (data) applyStateMessage(data);
+  }).catch(()=>{});
 } else {
   fetch(`${SERVER_URL}/state?user=${encodeURIComponent(currentUser)}`).then(r=>r.json()).then(data=>{
-    if(Object.keys(data).length){ S={...DEF,...data}; render(); syncLocalTick(); }
+    if(Object.keys(data).length){ applyStateMessage(data); }
   }).catch(()=>{}).finally(()=>{ connectSSE(); });
 }
 </script>

@@ -1,5 +1,5 @@
 // Service Worker — enables PWA install on Android & iOS
-const CACHE = 'scoreboard-v22';
+const CACHE = 'scoreboard-v23';
 const ASSETS = [
   '/control',
   '/shotclock',
@@ -28,6 +28,21 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   // Only intercept same-origin GET requests
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) {
+    return;
+  }
+  const url = new URL(e.request.url);
+  const accept = e.request.headers.get('Accept') || '';
+  if (
+    accept.includes('text/event-stream') ||
+    url.pathname === '/events' ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/cmd' ||
+    url.pathname === '/update' ||
+    url.pathname === '/state' ||
+    url.pathname === '/buzz' ||
+    url.pathname === '/logo' ||
+    url.pathname.startsWith('/logo/')
+  ) {
     return;
   }
   

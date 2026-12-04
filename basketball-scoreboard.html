@@ -1264,10 +1264,41 @@ const currentUser = urlParams.get('user') || localStorage.getItem('hc_session_us
 // Firebase-safe key (Firebase paths cannot contain ".", "#", "$", "[", or "]")
 const fbUser = currentUser.replace(/[\.\#\$\[\]]/g, '_');
 
+const _pageLoadTime = Date.now();
 const myClientId = 'sb_' + Math.random().toString(36).slice(2, 9) + '_' + Date.now();
-let isShotLeader = false;
 let _sseConnected = false;
 let _lastServerClockTime = 0;
+let _serverTimeOffset = 0;
+function serverNow() { return Date.now() + _serverTimeOffset; }
+let _fbConnected = false;
+let _fbEverConnected = false;
+let _fbListenersAttached = false;
+let _initialStateSeeded = false;
+let _shotClockSeeded = false;
+let _lastShotUpdatedAt = 0;
+let _lastLocalShotCmdTime = 0;
+let _lastShotDisplaySec = null;
+let _lastZeroBuzzEndAt = 0;
+let _shotOrphanTimer = null;
+window.lastBuzzTime = Date.now();
+let shotState = {
+  running: false,
+  remainingMs: 24000,
+  endAt: null,
+  seconds: 24,
+  updatedAt: 0,
+  updatedBy: null
+};
+function getShotRemainingMs(st) {
+  if (st.running && st.endAt != null) {
+    return Math.max(0, st.endAt - serverNow());
+  }
+  if (st.remainingMs != null) return Math.max(0, st.remainingMs);
+  return Math.max(0, (st.seconds != null ? st.seconds : 24) * 1000);
+}
+function getShotDisplaySeconds(remMs) {
+  return Math.max(0, Math.ceil(remMs / 1000));
+}
 
 const bc = new BroadcastChannel('hc_scoreboard_sync');
 bc.onmessage = (e) => {
@@ -1333,6 +1364,11 @@ bc.onmessage = (e) => {
       }
       applyRemoteBoxStyles();
     }
+  } else if (e.data.type === 'shotclock') {
+    if (e.data.user && e.data.user !== fbUser) return;
+    if (e.data.data && typeof applyShotClockPacket === 'function') {
+      applyShotClockPacket(e.data.data);
+    }
   } else if (e.data.type === 'state') {
     if (e.data.user && e.data.user !== fbUser) return;
     const d = e.data.data;
@@ -1341,29 +1377,21 @@ bc.onmessage = (e) => {
       try { localStorage.setItem('bball_v3', JSON.stringify(S)); } catch(err) {}
       renderAll();
     }
-    if (d && d.shotSeconds !== undefined) {
-      if (d.shotLeader && d.shotLeader !== myClientId) {
-        isShotLeader = false;
-        stopLocalShotTick();
-      }
-      if (!isShotLeader) {
-        if (S.shotSeconds !== d.shotSeconds || S.shotRunning !== !!d.shotRunning) {
-          S.shotSeconds = d.shotSeconds;
-          S.shotRunning = !!d.shotRunning;
-          renderShotClock();
-        }
-      }
-    }
   }
 };
 function broadcastState() {
   const payload = {
     ...S,
-    shotLeader: isShotLeader ? myClientId : (S.shotLeader || null),
-    shotLeaderTime: isShotLeader ? Date.now() : (S.shotLeaderTime || null),
     enabledCrops: { ...remoteEnabledCrops },
     invertStates: { ...remoteInvertStates }
   };
+  delete payload.shotSeconds;
+  delete payload.shotRunning;
+  delete payload.shotLeader;
+  delete payload.shotLeaderTime;
+  delete payload.shotEndAt;
+  delete payload.shotRemainingMs;
+  delete payload.shotUpdatedAt;
   bc.postMessage({ type: 'state', user: fbUser, data: payload });
 }
 
@@ -1371,6 +1399,7 @@ let db = null;
 if (useFirebase && typeof firebase !== 'undefined' && isFirebaseConfigured) {
   firebase.initializeApp(firebaseConfig);
   db = firebase.database();
+  db.ref('.info/serverTimeOffset').on('value', s => { _serverTimeOffset = s.val() || 0; });
 }
 
 // Warn if using Vercel but Firebase isn't configured
@@ -1479,6 +1508,15 @@ function pushState(){
   broadcastState();
 
   if (useFirebase && db) {
+    delete toSend.homeLogo;
+    delete toSend.awayLogo;
+    delete toSend.homeLogoThumb;
+    delete toSend.awayLogoThumb;
+    delete toSend.shotLeader;
+    delete toSend.shotLeaderTime;
+    delete toSend.shotEndAt;
+    delete toSend.shotRemainingMs;
+    delete toSend.shotUpdatedAt;
     db.ref(`states/${fbUser}`).update(toSend).catch(e => console.error(e));
     return;
   }
@@ -1508,52 +1546,85 @@ function handleLocalCommand(command, seconds) {
   if (command === 'game_start') {
     S.gameRunning = true;
     startLocalGameTick();
+    renderGameClock();
+    renderAll();
+    broadcastState();
+    if (db) {
+      db.ref(`states/${fbUser}`).update({ gameRunning: S.gameRunning, gameSeconds: S.gameSeconds }).catch(e => console.error(e));
+    }
   } else if (command === 'game_stop') {
     S.gameRunning = false;
     stopLocalGameTick();
+    renderGameClock();
+    renderAll();
+    broadcastState();
+    if (db) {
+      db.ref(`states/${fbUser}`).update({ gameRunning: S.gameRunning, gameSeconds: S.gameSeconds }).catch(e => console.error(e));
+    }
   } else if (command === 'game_reset') {
     S.gameRunning = false;
     stopLocalGameTick();
     S.gameSeconds = seconds || S.timerPresetSeconds || 600;
+    renderGameClock();
+    renderAll();
+    broadcastState();
+    if (db) {
+      db.ref(`states/${fbUser}`).update({ gameRunning: S.gameRunning, gameSeconds: S.gameSeconds }).catch(e => console.error(e));
+    }
   } else if (command === 'game_set') {
     if (!S.gameRunning) {
       S.gameSeconds = seconds != null ? seconds : (S.gameSeconds || 600);
+      renderGameClock();
+      renderAll();
+      broadcastState();
+      if (db) {
+        db.ref(`states/${fbUser}`).update({ gameRunning: S.gameRunning, gameSeconds: S.gameSeconds }).catch(e => console.error(e));
+      }
     }
   } else if (command === 'shot_start') {
-    S.shotRunning = true;
-    startLocalShotTick();
-  } else if (command === 'shot_stop') {
-    S.shotRunning = false;
-    stopLocalShotTick();
-  } else if (command === 'shot_reset') {
-    stopLocalShotTick();
-    S.shotSeconds = seconds || 24;
-    S.shotRunning = S.gameRunning;
-    if (S.shotRunning) {
-      startLocalShotTick();
+    const curMs = getShotRemainingMs(shotState);
+    if (curMs > 0) {
+      const now = serverNow();
+      publishShotClock({ running: true, remainingMs: curMs, endAt: now + curMs, nowOverride: now });
     }
+  } else if (command === 'shot_stop') {
+    const curMs = getShotRemainingMs(shotState);
+    publishShotClock({ running: false, remainingMs: curMs, endAt: null });
+  } else if (command === 'shot_reset') {
+    const sec = seconds != null ? Math.max(0, Number(seconds) || 0) : 24;
+    const remMs = sec * 1000;
+    const run = !!S.gameRunning && remMs > 0;
+    const now = serverNow();
+    publishShotClock({ running: run, remainingMs: remMs, endAt: run ? (now + remMs) : null, nowOverride: now });
+  } else if (command === 'shot_adjust') {
+    const delta = Number(seconds) || 0;
+    const curMs = getShotRemainingMs(shotState);
+    const remMs = Math.max(0, curMs + delta * 1000);
+    const run = remMs > 0 && !!shotState.running;
+    const now = serverNow();
+    publishShotClock({ running: run, remainingMs: remMs, endAt: run ? (now + remMs) : null, nowOverride: now });
   } else if (command === 'reset_all') {
     S.gameRunning = false;
-    S.shotRunning = false;
     stopLocalGameTick();
-    stopLocalShotTick();
     S.gameSeconds = S.timerPresetSeconds || 600;
-    S.shotSeconds = 24;
     S.homeScore = 0;
     S.awayScore = 0;
     S.homeFouls = 0;
     S.awayFouls = 0;
-  }
-  
-  renderGameClock();
-  renderShotClock();
-  renderAll();
-  
-  // Local sync
-  broadcastState();
-
-  if (db) {
-    db.ref(`states/${fbUser}`).set(S).catch(e => console.error(e));
+    renderGameClock();
+    renderAll();
+    broadcastState();
+    if (db) {
+      db.ref(`states/${fbUser}`).update({
+        gameRunning: false,
+        gameSeconds: S.gameSeconds,
+        homeScore: 0,
+        awayScore: 0,
+        homeFouls: 0,
+        awayFouls: 0
+      }).catch(e => console.error(e));
+    }
+    publishShotClock({ running: false, remainingMs: 24000, endAt: null });
   }
 }
 function load(){
@@ -1626,8 +1697,9 @@ function renderGameClock(){
 
 function renderShotClock(){
   t('shotCtrl', S.shotSeconds);
-  const btn=document.getElementById('sClkBtn');
-  if(btn) btn.textContent=S.shotRunning?'⏸ Pause':'▶ Start';
+  const btn = document.getElementById('sClkBtn');
+  const label = S.shotRunning ? '⏸ Pause' : '▶ Start';
+  if (btn && btn.textContent !== label) btn.textContent = label;
 }
 
 function renderPossession(){
@@ -1926,11 +1998,18 @@ function setLogo(team, input){
 
       save();
       renderAll();
-      fetch(`${SERVER_URL}/logo/${team}?user=${encodeURIComponent(currentUser)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ logo: resized })
-      }).catch(err => console.warn('Logo sync failed:', err));
+      if (useFirebase && db) {
+        const logoPatch = {};
+        logoPatch[team + 'Logo'] = resized;
+        if (S[team + 'LogoThumb']) logoPatch[team + 'LogoThumb'] = S[team + 'LogoThumb'];
+        db.ref(`states/${fbUser}`).update(logoPatch).catch(err => console.warn('Firebase logo sync failed:', err));
+      } else {
+        fetch(`${SERVER_URL}/logo/${team}?user=${encodeURIComponent(currentUser)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ logo: resized })
+        }).catch(err => console.warn('Logo sync failed:', err));
+      }
     };
     img.src = e.target.result;
   };
@@ -1962,7 +2041,7 @@ function clearLogos() {
   // 4. Wipe from Firebase if connected
   if(typeof db !== 'undefined' && db) {
     try {
-      const ref = db.ref ? db.ref(`scoreboards/${currentUser}`) : null;
+      const ref = db.ref ? db.ref(`states/${fbUser}`) : null;
       if(ref) ref.update({ homeLogo: null, awayLogo: null, homeLogoThumb: null, awayLogoThumb: null });
     } catch(e) { console.warn('Firebase logo clear failed:', e); }
   }
@@ -2107,70 +2186,233 @@ function startLocalGameTick(){
   }, 1000);
 }
 function stopLocalGameTick(){ clearInterval(_localGameTick); _localGameTick = null; }
+function finalizeShotZero(expiredEndAt, nowOverride) {
+  const now = nowOverride != null ? nowOverride : serverNow();
+  const zeroPacket = {
+    running: false,
+    remainingMs: 0,
+    endAt: null,
+    seconds: 0,
+    updatedAt: now,
+    updatedBy: myClientId
+  };
+  _lastShotUpdatedAt = now;
+  shotState = { ...zeroPacket };
+  S.shotSeconds = 0;
+  S.shotRunning = false;
+  _lastShotDisplaySec = 0;
+  renderShotClock();
+  bc.postMessage({ type: 'shotclock', user: fbUser, data: zeroPacket });
+  if (useFirebase && db && _fbConnected) {
+    db.ref(`shotclock/${fbUser}`).set(zeroPacket).catch(e => console.error(e));
+    db.ref(`states/${fbUser}`).update({
+      shotRunning: false,
+      shotSeconds: 0,
+      shotRemainingMs: 0,
+      shotEndAt: null,
+      shotUpdatedAt: now,
+      shotLeader: myClientId,
+      shotLeaderTime: now
+    }).catch(e => console.error(e));
+  }
+}
+
+function applyShotClockPacket(d) {
+  if (!d) return;
+  const incomingUpdatedAt = Number(d.updatedAt) || 0;
+  if (incomingUpdatedAt < _lastShotUpdatedAt) return;
+  if (d.updatedBy !== myClientId && (Date.now() - _lastLocalShotCmdTime < 350)) return;
+
+  const isStaleOnLoad = (Date.now() - _pageLoadTime < 5000);
+  if (_shotOrphanTimer) {
+    clearTimeout(_shotOrphanTimer);
+    _shotOrphanTimer = null;
+  }
+
+  _lastShotUpdatedAt = incomingUpdatedAt;
+  const running = !!d.running;
+  const endAt = (running && d.endAt != null) ? Number(d.endAt) : null;
+  let remainingMs = d.remainingMs != null
+    ? Math.max(0, Number(d.remainingMs) || 0)
+    : Math.max(0, (d.seconds != null ? Number(d.seconds) : 24) * 1000);
+  if (running && endAt != null) {
+    remainingMs = Math.max(0, endAt - serverNow());
+  }
+
+  // If loading an old expired running shot clock from a prior session, settle to 0 without phantom buzz
+  if (isStaleOnLoad && running && endAt != null && (serverNow() - endAt > 5000)) {
+    stopLocalShotTick();
+    _lastZeroBuzzEndAt = endAt;
+    if (useFirebase && db && _fbConnected) {
+      finalizeShotZero(endAt);
+    } else {
+      shotState = { running: false, remainingMs: 0, endAt: null, seconds: 0, updatedAt: incomingUpdatedAt, updatedBy: d.updatedBy || null };
+      S.shotSeconds = 0;
+      S.shotRunning = false;
+      _lastShotDisplaySec = 0;
+      renderShotClock();
+    }
+    return;
+  }
+
+  const seconds = getShotDisplaySeconds(remainingMs);
+  shotState = {
+    running,
+    remainingMs,
+    endAt,
+    seconds,
+    updatedAt: incomingUpdatedAt,
+    updatedBy: d.updatedBy || null
+  };
+  S.shotSeconds = seconds;
+  S.shotRunning = running;
+  _lastShotDisplaySec = seconds;
+
+  if (running && endAt != null) {
+    startLocalShotTick();
+    tickShotClock();
+  } else {
+    stopLocalShotTick();
+    renderShotClock();
+  }
+}
+
+function publishShotClock({ running, remainingMs, endAt, nowOverride }) {
+  const now = nowOverride != null ? nowOverride : serverNow();
+  const remMs = Math.max(0, Math.round(remainingMs));
+  const isRunning = !!running && remMs > 0 && endAt != null;
+  const finalEndAt = isRunning ? endAt : null;
+  const seconds = getShotDisplaySeconds(remMs);
+  const packet = {
+    running: isRunning,
+    remainingMs: remMs,
+    endAt: finalEndAt,
+    seconds,
+    updatedAt: now,
+    updatedBy: myClientId
+  };
+
+  _lastLocalShotCmdTime = Date.now();
+  _lastShotUpdatedAt = now;
+  shotState = { ...packet };
+  S.shotSeconds = seconds;
+  S.shotRunning = isRunning;
+  _lastShotDisplaySec = seconds;
+
+  if (_shotOrphanTimer) {
+    clearTimeout(_shotOrphanTimer);
+    _shotOrphanTimer = null;
+  }
+
+  if (isRunning && finalEndAt != null) {
+    startLocalShotTick();
+  } else {
+    stopLocalShotTick();
+  }
+  renderShotClock();
+
+  bc.postMessage({ type: 'shotclock', user: fbUser, data: packet });
+
+  if (useFirebase && db) {
+    db.ref(`shotclock/${fbUser}`).set(packet).catch(e => console.error(e));
+    db.ref(`states/${fbUser}`).update({
+      shotRunning: packet.running,
+      shotSeconds: packet.seconds,
+      shotRemainingMs: packet.remainingMs,
+      shotEndAt: packet.endAt,
+      shotUpdatedAt: packet.updatedAt,
+      shotLeader: myClientId,
+      shotLeaderTime: packet.updatedAt
+    }).catch(e => console.error(e));
+  }
+  return packet;
+}
+
+function tickShotClock() {
+  if (!shotState.running || shotState.endAt == null) {
+    stopLocalShotTick();
+    return;
+  }
+  const remMs = shotState.endAt - serverNow();
+  if (remMs <= 0) {
+    const expiredEndAt = shotState.endAt;
+    const owner = shotState.updatedBy;
+    const preZeroUpdatedAt = shotState.updatedAt;
+    stopLocalShotTick();
+
+    shotState.running = false;
+    shotState.remainingMs = 0;
+    shotState.endAt = null;
+    shotState.seconds = 0;
+    S.shotSeconds = 0;
+    S.shotRunning = false;
+    _lastShotDisplaySec = 0;
+    renderShotClock();
+
+    if (_lastZeroBuzzEndAt !== expiredEndAt) {
+      _lastZeroBuzzEndAt = expiredEndAt;
+      if (useFirebase && db) {
+        if (owner === myClientId) {
+          if (_fbConnected) {
+            finalizeShotZero(expiredEndAt);
+            triggerBuzz('shot');
+          } else {
+            playShotBuzzer();
+            bc.postMessage({ type: 'buzz', user: fbUser, kind: 'shot', timestamp: Date.now() });
+          }
+        } else {
+          _lastLocalBuzz = Date.now();
+          playShotBuzzer();
+          if (_fbConnected) {
+            if (_shotOrphanTimer) clearTimeout(_shotOrphanTimer);
+            _shotOrphanTimer = setTimeout(() => {
+              _shotOrphanTimer = null;
+              if (_fbConnected && _lastShotUpdatedAt === preZeroUpdatedAt && serverNow() >= expiredEndAt + 400) {
+                finalizeShotZero(expiredEndAt);
+                db.ref(`buzz/${fbUser}`).set({ kind: 'shot', timestamp: Date.now() }).catch(e => console.error(e));
+              }
+            }, 400);
+          }
+        }
+      } else if (!_sseConnected) {
+        triggerBuzz('shot');
+      }
+    }
+    return;
+  }
+
+  const displaySec = getShotDisplaySeconds(remMs);
+  shotState.remainingMs = remMs;
+  shotState.seconds = displaySec;
+  S.shotSeconds = displaySec;
+  S.shotRunning = true;
+
+  if (displaySec !== _lastShotDisplaySec) {
+    _lastShotDisplaySec = displaySec;
+    renderShotClock();
+    if (useFirebase && db && _fbConnected && shotState.updatedBy === myClientId) {
+      db.ref(`states/${fbUser}`).update({ shotSeconds: displaySec }).catch(() => {});
+    }
+  }
+}
+
 function startLocalShotTick(){
-  if(_localShotTick) return;
-  _localShotTick = setInterval(()=>{
-    // In Server mode with active SSE, yield to server
+  if (_localShotTick) return;
+  _localShotTick = setInterval(() => {
     if (!useFirebase && _sseConnected && (Date.now() - _lastServerClockTime < 2500)) {
       stopLocalShotTick();
       return;
     }
-    // In Firebase mode, only leader ticks
-    if (useFirebase && !isShotLeader) {
-      stopLocalShotTick();
-      return;
-    }
-
-    if(S.shotRunning && S.shotSeconds > 0){ 
-      S.shotSeconds--; 
-      renderShotClock(); 
-      if (S.shotSeconds === 0) {
-        stopLocalShotTick();
-        S.shotRunning = false;
-        renderShotClock();
-        triggerBuzz('shot');
-        if (useFirebase && db) {
-          db.ref(`states/${fbUser}`).update({ 
-            shotSeconds: 0, 
-            shotRunning: false,
-            shotLeader: myClientId,
-            shotLeaderTime: Date.now()
-          });
-        }
-        broadcastState();
-        return;
-      }
-      if (useFirebase && db) {
-        db.ref(`states/${fbUser}`).update({ 
-          shotSeconds: S.shotSeconds,
-          shotRunning: true,
-          shotLeader: myClientId,
-          shotLeaderTime: Date.now()
-        });
-      }
-      broadcastState();
-    }
-    else { 
-      stopLocalShotTick(); 
-      if (S.shotSeconds <= 0 && S.shotRunning) {
-        S.shotSeconds = 0;
-        S.shotRunning = false;
-        renderShotClock();
-        triggerBuzz('shot');
-        if (useFirebase && db) {
-          db.ref(`states/${fbUser}`).update({ 
-            shotSeconds: 0, 
-            shotRunning: false,
-            shotLeader: myClientId,
-            shotLeaderTime: Date.now()
-          });
-        }
-        broadcastState();
-      }
-    }
-  }, 1000);
+    tickShotClock();
+  }, 100);
 }
 function stopLocalShotTick(){ clearInterval(_localShotTick); _localShotTick = null; }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && shotState.running && shotState.endAt != null) {
+    tickShotClock();
+  }
+});
 
 let _lastClockCmd = 0;
 let _lastStateCmd = 0; // for score/foul/non-clock changes
@@ -2190,83 +2432,58 @@ function toggleGameClock(){
   }
 }
 function toggleShotClock(){
-  _lastClockCmd = Date.now();
-  if(S.shotRunning){
-    S.shotRunning = false;
-    stopLocalShotTick();
-    renderShotClock();
-    broadcastState();
-    if (useFirebase && db) {
-      isShotLeader = true;
-      db.ref(`states/${fbUser}`).update({
-        shotRunning: false,
-        shotSeconds: S.shotSeconds,
-        shotLeader: myClientId,
-        shotLeaderTime: Date.now()
-      });
+  _lastLocalShotCmdTime = Date.now();
+  if (useFirebase && db) {
+    if (shotState.running) {
+      const curMs = getShotRemainingMs(shotState);
+      publishShotClock({ running: false, remainingMs: curMs, endAt: null });
     } else {
-      cmd('shot_stop');
+      const curMs = getShotRemainingMs(shotState);
+      if (curMs <= 0) return;
+      const now = serverNow();
+      publishShotClock({ running: true, remainingMs: curMs, endAt: now + curMs, nowOverride: now });
     }
+    return;
+  }
+  if (S.shotRunning) {
+    const curMs = getShotRemainingMs(shotState);
+    publishShotClock({ running: false, remainingMs: curMs, endAt: null });
+    cmd('shot_stop');
   } else {
-    if(S.shotSeconds <= 0) return;
-    S.shotRunning = true;
-    renderShotClock();
-    broadcastState();
-    if (useFirebase && db) {
-      isShotLeader = true;
-      startLocalShotTick();
-      db.ref(`states/${fbUser}`).update({
-        shotRunning: true,
-        shotSeconds: S.shotSeconds,
-        shotLeader: myClientId,
-        shotLeaderTime: Date.now()
-      });
-    } else {
-      if (!_sseConnected) startLocalShotTick();
-      cmd('shot_start');
-    }
+    const curMs = getShotRemainingMs(shotState);
+    if (curMs <= 0) return;
+    const now = serverNow();
+    publishShotClock({ running: true, remainingMs: curMs, endAt: now + curMs, nowOverride: now });
+    if (_sseConnected) stopLocalShotTick();
+    cmd('shot_start');
   }
 }
 // Reset shot clock (respects active game state instead of forcing run on dead ball)
 function resetShot(n){
-  _lastClockCmd = Date.now();
-  stopLocalShotTick();
-  S.shotSeconds = n; 
-  S.shotRunning = S.gameRunning;
-  if(S.shotRunning){
-    startLocalShotTick();
-  }
-  renderShotClock();
-  broadcastState();
-
+  _lastLocalShotCmdTime = Date.now();
+  const sec = Math.max(0, Number(n) || 0);
+  const remMs = sec * 1000;
+  const run = !!S.gameRunning && remMs > 0;
+  const now = serverNow();
   if (useFirebase && db) {
-    isShotLeader = true;
-    if (S.shotRunning) startLocalShotTick();
-    db.ref(`states/${fbUser}`).update({
-      shotSeconds: n,
-      shotRunning: S.shotRunning,
-      shotLeader: myClientId,
-      shotLeaderTime: Date.now()
-    });
+    publishShotClock({ running: run, remainingMs: remMs, endAt: run ? (now + remMs) : null, nowOverride: now });
   } else {
-    if (S.shotRunning && !_sseConnected) startLocalShotTick();
-    cmd('shot_reset', n);
+    publishShotClock({ running: run, remainingMs: remMs, endAt: run ? (now + remMs) : null, nowOverride: now });
+    if (_sseConnected) stopLocalShotTick();
+    cmd('shot_reset', sec);
   }
 }
 function adjustShot(delta){
-  _lastClockCmd = Date.now();
-  S.shotSeconds = Math.max(0, (S.shotSeconds || 0) + delta);
-  renderShotClock();
-  broadcastState();
-
+  _lastLocalShotCmdTime = Date.now();
+  const curMs = getShotRemainingMs(shotState);
+  const remMs = Math.max(0, curMs + (Number(delta) || 0) * 1000);
+  const run = remMs > 0 && !!shotState.running;
+  const now = serverNow();
   if (useFirebase && db) {
-    isShotLeader = true;
-    db.ref(`states/${fbUser}`).update({
-      shotSeconds: S.shotSeconds,
-      shotLeader: myClientId,
-      shotLeaderTime: Date.now()
-    });
+    publishShotClock({ running: run, remainingMs: remMs, endAt: run ? (now + remMs) : null, nowOverride: now });
   } else {
+    publishShotClock({ running: run, remainingMs: remMs, endAt: run ? (now + remMs) : null, nowOverride: now });
+    if (_sseConnected) stopLocalShotTick();
     cmd('shot_adjust', delta);
   }
 }
@@ -2498,45 +2715,18 @@ function resetAll(){
 loadCustomOptions();
 if (useFirebase && db) {
   setLiveStatus('connecting');
-  
-  // Real-time connection listener
-  db.ref('.info/connected').on('value', snapshot => {
-    if (snapshot.val() === true) {
-      setLiveStatus('connected');
-    } else {
-      setLiveStatus('connecting');
+  try {
+    const localRaw = localStorage.getItem('bball_v3');
+    if (localRaw) {
+      const local = JSON.parse(localRaw);
+      if (local.homeLogo) S.homeLogo = local.homeLogo;
+      if (local.awayLogo) S.awayLogo = local.awayLogo;
+      if (local.homeLogoThumb) S.homeLogoThumb = local.homeLogoThumb;
+      if (local.awayLogoThumb) S.awayLogoThumb = local.awayLogoThumb;
     }
-  });
-
-  db.ref(`states/${fbUser}`).once('value').then(snapshot => {
-    const data = snapshot.val();
-    let localLogos = {};
-    try {
-      const localRaw = localStorage.getItem('bball_v3');
-      if(localRaw){
-        const local = JSON.parse(localRaw);
-        if(local.homeLogo) localLogos.homeLogo = local.homeLogo;
-        if(local.awayLogo) localLogos.awayLogo = local.awayLogo;
-      }
-    } catch(e){}
-    if (data) {
-      S = {...DEF, ...data};
-    } else {
-      db.ref(`states/${fbUser}`).set(S);
-    }
-    if(localLogos.homeLogo) S.homeLogo = localLogos.homeLogo;
-    if(localLogos.awayLogo) S.awayLogo = localLogos.awayLogo;
-    if(S.gameRunning) startLocalGameTick();
-    if(S.shotRunning) startLocalShotTick();
-    renderAll();
-  }).catch((err)=>{
-    console.error("Firebase load failed:", err);
-    try {
-      const localRaw = localStorage.getItem('bball_v3');
-      if(localRaw){ S={...DEF,...JSON.parse(localRaw)}; S.gameRunning=false; S.shotRunning=false; }
-    } catch(e){}
-    renderAll();
-  }).finally(()=>{ connectSSE(); });
+  } catch(e){}
+  renderAll();
+  connectSSE();
 } else {
   setLiveStatus('connecting');
   fetch(`${SERVER_URL}/state?user=${encodeURIComponent(currentUser)}`).then(r=>r.json()).then(data=>{
@@ -2806,23 +2996,75 @@ function processOcrData(incoming) {
 // SSE — server pushes state every second while clocks run, instantly on any action
 function connectSSE(){
   if (useFirebase && db) {
+    if (_fbListenersAttached) return;
+    _fbListenersAttached = true;
+
+    db.ref('.info/serverTimeOffset').on('value', s => { _serverTimeOffset = s.val() || 0; });
+
+    db.ref('.info/connected').on('value', snapshot => {
+      _fbConnected = snapshot.val() === true;
+      if (_fbConnected) {
+        _fbEverConnected = true;
+        setLiveStatus('connected');
+      } else {
+        setLiveStatus(_fbEverConnected ? 'offline' : 'connecting');
+      }
+    });
+
+    db.ref(`shotclock/${fbUser}`).on('value', snapshot => {
+      const d = snapshot.val();
+      if (!d) {
+        if (!_shotClockSeeded) {
+          _shotClockSeeded = true;
+          db.ref(`states/${fbUser}`).once('value').then(stSnap => {
+            if (_lastShotUpdatedAt > 0) return;
+            const st = stSnap.val();
+            if (st && (st.shotSeconds != null || st.shotRunning != null)) {
+              const sec = st.shotSeconds != null ? Math.max(0, Number(st.shotSeconds) || 0) : 24;
+              const remMs = st.shotRemainingMs != null ? Math.max(0, Number(st.shotRemainingMs) || 0) : sec * 1000;
+              const run = !!st.shotRunning && remMs > 0;
+              const now = serverNow();
+              applyShotClockPacket({
+                running: run,
+                remainingMs: remMs,
+                endAt: (run && st.shotEndAt != null) ? st.shotEndAt : (run ? now + remMs : null),
+                seconds: getShotDisplaySeconds(remMs),
+                updatedAt: st.shotUpdatedAt || 1,
+                updatedBy: st.shotLeader || null
+              });
+            }
+          }).catch(() => {});
+        }
+        return;
+      }
+      applyShotClockPacket(d);
+    });
+
     db.ref(`states/${fbUser}`).on('value', snapshot => {
       const d = snapshot.val();
-      if (!d) return;
-      
+      if (!d) {
+        if (!_initialStateSeeded) {
+          _initialStateSeeded = true;
+          const seed = { ...S };
+          delete seed.homeLogo; delete seed.awayLogo;
+          delete seed.homeLogoThumb; delete seed.awayLogoThumb;
+          delete seed.shotRunning; delete seed.shotSeconds;
+          db.ref(`states/${fbUser}`).update(seed).catch(e => console.error(e));
+        }
+        return;
+      }
+
       const now = Date.now();
       const sinceClockCmd = now - _lastClockCmd;
       const sinceStateCmd = now - _lastStateCmd;
 
-      if(sinceClockCmd < 1500){
+      if (sinceClockCmd < 1500) {
         d.gameRunning = S.gameRunning;
-        d.shotRunning = S.shotRunning;
       }
 
-      if(!d.gameRunning) stopLocalGameTick();
-      if(!d.shotRunning) stopLocalShotTick();
+      if (!d.gameRunning) stopLocalGameTick();
 
-      if(sinceStateCmd < 1200){
+      if (sinceStateCmd < 1200) {
         d.homeScore  = S.homeScore;
         d.awayScore  = S.awayScore;
         d.homeFouls  = S.homeFouls;
@@ -2833,28 +3075,44 @@ function connectSSE(){
         d.awayColor  = S.awayColor;
       }
 
-      if (d.shotLeader && d.shotLeader !== myClientId && (Date.now() - (d.shotLeaderTime || 0) < 3000)) {
-        isShotLeader = false;
-        stopLocalShotTick();
-      }
-
-      const prevHomeLogo    = S.homeLogo;
-      const prevAwayLogo    = S.awayLogo;
+      const prevHomeLogo      = S.homeLogo;
+      const prevAwayLogo      = S.awayLogo;
+      const prevHomeLogoThumb = S.homeLogoThumb;
+      const prevAwayLogoThumb = S.awayLogoThumb;
 
       const runGameChanged = d.gameRunning !== S.gameRunning;
-      const runShotChanged = d.shotRunning !== S.shotRunning;
 
       S = {...DEF, ...d};
-      if(!S.homeLogo && prevHomeLogo) S.homeLogo = prevHomeLogo;
-      if(!S.awayLogo && prevAwayLogo) S.awayLogo = prevAwayLogo;
-      
+      if (!S.homeLogo && prevHomeLogo) S.homeLogo = prevHomeLogo;
+      if (!S.awayLogo && prevAwayLogo) S.awayLogo = prevAwayLogo;
+      if (!S.homeLogoThumb && prevHomeLogoThumb) S.homeLogoThumb = prevHomeLogoThumb;
+      if (!S.awayLogoThumb && prevAwayLogoThumb) S.awayLogoThumb = prevAwayLogoThumb;
+
+      if (_lastShotUpdatedAt > 0) {
+        if (shotState.running && shotState.endAt != null) {
+          shotState.remainingMs = getShotRemainingMs(shotState);
+          shotState.seconds = getShotDisplaySeconds(shotState.remainingMs);
+        }
+        S.shotSeconds = shotState.seconds;
+        S.shotRunning = shotState.running;
+      } else if (d.shotUpdatedAt || d.shotSeconds != null || d.shotRunning != null) {
+        const sec = d.shotSeconds != null ? Math.max(0, Number(d.shotSeconds) || 0) : 24;
+        const remMs = d.shotRemainingMs != null ? Math.max(0, Number(d.shotRemainingMs) || 0) : sec * 1000;
+        const run = !!d.shotRunning && remMs > 0;
+        const srvNow = serverNow();
+        applyShotClockPacket({
+          running: run,
+          remainingMs: remMs,
+          endAt: (run && d.shotEndAt != null) ? d.shotEndAt : (run ? srvNow + remMs : null),
+          seconds: getShotDisplaySeconds(remMs),
+          updatedAt: d.shotUpdatedAt || 1,
+          updatedBy: d.shotLeader || null
+        });
+      }
+
       if (runGameChanged) {
         if (S.gameRunning) startLocalGameTick();
         else stopLocalGameTick();
-      }
-      if (runShotChanged) {
-        if (S.shotRunning && isShotLeader) startLocalShotTick();
-        else stopLocalShotTick();
       }
       renderAll();
     });
@@ -2988,11 +3246,15 @@ function connectSSE(){
         const d = msg.data;
         const now = Date.now();
         const sinceClockCmd = now - _lastClockCmd;
+        const sinceShotCmd = now - _lastLocalShotCmdTime;
         const sinceStateCmd = now - _lastStateCmd;
 
         if(sinceClockCmd < 1500){
           d.gameRunning = S.gameRunning;
+        }
+        if(sinceShotCmd < 350){
           d.shotRunning = S.shotRunning;
+          d.shotSeconds = S.shotSeconds;
         }
 
         if(!d.gameRunning) stopLocalGameTick();
@@ -3015,7 +3277,20 @@ function connectSSE(){
         S = {...DEF, ...d};
         if(!S.homeLogo && prevHomeLogo) S.homeLogo = prevHomeLogo;
         if(!S.awayLogo && prevAwayLogo) S.awayLogo = prevAwayLogo;
-        
+
+        if (sinceShotCmd >= 350 && d.shotSeconds != null) {
+          const remMs = d.shotRemainingMs != null ? Math.max(0, Number(d.shotRemainingMs) || 0) : (Number(d.shotSeconds) || 0) * 1000;
+          shotState = {
+            running: !!d.shotRunning,
+            remainingMs: remMs,
+            endAt: (d.shotRunning && d.shotEndAt != null) ? d.shotEndAt : null,
+            seconds: Number(d.shotSeconds) || 0,
+            updatedAt: d.shotUpdatedAt || Date.now(),
+            updatedBy: 'server'
+          };
+          _lastShotUpdatedAt = shotState.updatedAt;
+        }
+
         // In server mode, server ticks the shot clock: stop redundant local tick
         stopLocalShotTick();
         stopLocalGameTick();

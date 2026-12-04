@@ -182,10 +182,25 @@ html, body {
 <script>
 'use strict';
 
-const isLocalServer = window.location.hostname === 'localhost' ||
-                      window.location.hostname === '127.0.0.1' ||
-                      window.location.hostname.startsWith('192.168.') ||
-                      window.location.hostname.startsWith('10.');
+function safeGetLS(k) {
+  try { return localStorage.getItem(k); } catch (e) { return null; }
+}
+function getSessionFromCookie() {
+  try {
+    const match = document.cookie.match(new RegExp('(^| )hc_session_user=([^;]+)'));
+    return match ? decodeURIComponent(match[2]) : null;
+  } catch (e) { return null; }
+}
+
+const _host = window.location.hostname;
+const isLocalServer = _host === 'localhost' ||
+                      _host === '127.0.0.1' ||
+                      _host.startsWith('192.168.') ||
+                      _host.startsWith('10.') ||
+                      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(_host) ||
+                      _host.endsWith('.local') ||
+                      _host.endsWith('.trycloudflare.com') ||
+                      _host.endsWith('.ngrok-free.dev');
 
 const useFirebase = (typeof isFirebaseConfigured !== 'undefined' && isFirebaseConfigured) && !isLocalServer;
 
@@ -202,35 +217,186 @@ if (useFirebase && typeof firebase !== 'undefined' && isFirebaseConfigured) {
 }
 
 const urlParams = new URLSearchParams(window.location.search);
-const currentUser = urlParams.get('user') || localStorage.getItem('hc_session_user') || 'default';
+const currentUser = urlParams.get('user') || safeGetLS('hc_session_user') || getSessionFromCookie() || 'default';
 const fbUser = currentUser.replace(/[\.\#\$\[\]]/g, '_');
+const myClientId = 'scd_' + Math.random().toString(36).slice(2, 9) + '_' + Date.now();
 
-let _lastLocalMsgTime = 0;
-let _lastBuzzTime = 0;
+// ── Server-Time Sync & Shared Shot Clock State ──
+let _serverTimeOffset = 0;
+function serverNow() { return Date.now() + _serverTimeOffset; }
+
+function getShotRemainingMs(st) {
+  if (st.running && st.endAt != null) {
+    return Math.max(0, st.endAt - serverNow());
+  }
+  if (st.remainingMs != null) return Math.max(0, st.remainingMs);
+  return Math.max(0, (st.seconds != null ? st.seconds : 24) * 1000);
+}
+function getShotDisplaySeconds(remMs) {
+  return Math.max(0, Math.ceil(remMs / 1000));
+}
+
+let shotSeconds = 24;
+let shotRunning = false;
+let shotState = {
+  running: false,
+  remainingMs: 24000,
+  endAt: null,
+  seconds: 24,
+  updatedAt: 0,
+  updatedBy: ''
+};
+let _lastShotUpdatedAt = 0;
+let _lastLocalShotCmdTime = 0;
+let _shotTickTimer = null;
+let _shotFallbackDone = false;
+let _sseConnected = false;
+
+let _lastBuzzTime = Date.now();
+let _buzzSeen = false;
+let _lastAutoBuzzWallTime = 0;
+let _lastRenderedRunning = null;
+
+function applyShotClockData(d) {
+  if (!d) return;
+  const updAt = d.updatedAt != null ? Number(d.updatedAt) : 0;
+  if (updAt < _lastShotUpdatedAt) return;
+  if (d.updatedBy !== myClientId && (Date.now() - _lastLocalShotCmdTime < 350)) return;
+
+  _lastShotUpdatedAt = updAt;
+  const remMs = getShotRemainingMs(d);
+  const running = !!d.running && remMs > 0;
+  const endAt = running ? (d.endAt != null ? d.endAt : (serverNow() + remMs)) : null;
+  const sec = getShotDisplaySeconds(remMs);
+
+  shotState = {
+    running: running,
+    remainingMs: remMs,
+    endAt: endAt,
+    seconds: sec,
+    updatedAt: updAt,
+    updatedBy: d.updatedBy || ''
+  };
+  shotRunning = running;
+  shotSeconds = sec;
+  render();
+  syncShotTicker();
+}
+
+function syncShotTicker() {
+  if (shotState.running && shotState.endAt != null) {
+    if (!_shotTickTimer) {
+      _shotTickTimer = setInterval(tickShotClock, 100);
+    }
+  } else {
+    if (_shotTickTimer) {
+      clearInterval(_shotTickTimer);
+      _shotTickTimer = null;
+    }
+  }
+}
+
+function tickShotClock() {
+  if (!shotState.running || shotState.endAt == null) {
+    syncShotTicker();
+    return;
+  }
+  const now = serverNow();
+  const remMs = Math.max(0, shotState.endAt - now);
+  const displaySec = getShotDisplaySeconds(remMs);
+
+  if (now >= shotState.endAt || remMs <= 0) {
+    shotState = {
+      running: false,
+      remainingMs: 0,
+      endAt: null,
+      seconds: 0,
+      updatedAt: now,
+      updatedBy: shotState.updatedBy
+    };
+    shotRunning = false;
+    shotSeconds = 0;
+    syncShotTicker();
+    render();
+    if (Date.now() - _lastAutoBuzzWallTime > 1500) {
+      _lastAutoBuzzWallTime = Date.now();
+      _buzzSeen = true;
+      _lastBuzzTime = now;
+      playBuzz();
+    }
+    return;
+  }
+
+  if (displaySec !== shotSeconds) {
+    shotSeconds = displaySec;
+    shotState.seconds = displaySec;
+    render();
+  }
+}
+
 const bc = new BroadcastChannel('hc_scoreboard_sync');
 bc.onmessage = (e) => {
   const msg = e.data;
   if (!msg || (msg.user && msg.user !== fbUser)) return;
-  _lastLocalMsgTime = Date.now();
-  if (msg.type === 'state') {
-    const prevSec = shotSeconds;
-    if (msg.data.shotSeconds != null) shotSeconds = msg.data.shotSeconds;
-    shotRunning = !!msg.data.shotRunning;
-    render();
-    if (shotSeconds === 0 && prevSec > 0 && (Date.now() - _lastBuzzTime > 1500)) {
-      _lastBuzzTime = Date.now();
-      playBuzz();
+  if (msg.type === 'shotclock' && msg.data) {
+    applyShotClockData(msg.data);
+  } else if (msg.type === 'state' && msg.data) {
+    const d = msg.data;
+    if (d.shotUpdatedAt != null) {
+      if (d.shotUpdatedAt >= _lastShotUpdatedAt) {
+        applyShotClockData({
+          running: !!d.shotRunning,
+          remainingMs: d.shotRemainingMs != null ? d.shotRemainingMs : ((d.shotSeconds != null ? d.shotSeconds : 24) * 1000),
+          endAt: d.shotEndAt != null ? d.shotEndAt : null,
+          seconds: d.shotSeconds != null ? d.shotSeconds : 24,
+          updatedAt: d.shotUpdatedAt,
+          updatedBy: d.shotLeader || ''
+        });
+      }
+    } else if ((!useFirebase && !_sseConnected) || _lastShotUpdatedAt === 0) {
+      const prevSec = shotSeconds;
+      if (d.shotSeconds != null) shotSeconds = d.shotSeconds;
+      shotRunning = !!d.shotRunning;
+      render();
+      if (shotSeconds === 0 && prevSec > 0 && (Date.now() - _lastAutoBuzzWallTime > 1500)) {
+        _lastAutoBuzzWallTime = Date.now();
+        _buzzSeen = true;
+        _lastBuzzTime = serverNow();
+        playBuzz();
+      }
     }
   } else if (msg.type === 'buzz') {
     if (msg.kind === 'shot' && msg.timestamp > _lastBuzzTime) {
+      if (shotSeconds === 0 && !shotRunning && (Date.now() - _lastAutoBuzzWallTime < 1500)) return;
+      _buzzSeen = true;
       _lastBuzzTime = msg.timestamp;
       playBuzz();
     }
   }
 };
 
-let shotSeconds = 24;
-let shotRunning = false;
+// ── Screen Wake Lock ──
+let _wakeLock = null;
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+      if (_wakeLock && !_wakeLock.released) return;
+      _wakeLock = await navigator.wakeLock.request('screen');
+      _wakeLock.addEventListener('release', () => { _wakeLock = null; });
+    }
+  } catch (e) {}
+}
+requestWakeLock();
+document.addEventListener('touchstart', requestWakeLock, { once: true, passive: true });
+document.addEventListener('click', requestWakeLock, { once: true, passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (shotState.running && shotState.endAt != null) {
+      tickShotClock();
+    }
+    requestWakeLock();
+  }
+});
 
 // ── Audio ──
 const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -255,6 +421,7 @@ function initAudio() {
     }).catch(() => {});
   } catch(e) { console.warn("Audio pre-warm error:", e); }
 
+  requestWakeLock();
   const unlockEl = document.getElementById('unlock');
   if (unlockEl) unlockEl.style.display = 'none';
 }
@@ -264,6 +431,7 @@ document.addEventListener('touchstart', () => {
 }, { passive: true });
 
 function playBuzz() {
+  _buzzSeen = true;
   _buzzAudio.currentTime = 0;
   _buzzAudio.volume = 1.0;
   _buzzAudio.play().catch(() => {});
@@ -276,7 +444,7 @@ function playBuzz() {
   }
 }
 
-// ── Render (server is source of truth — no local tick) ──
+// ── Render ──
 function render() {
   const numEl   = document.getElementById('shotNum');
   const dotEl   = document.getElementById('runDot');
@@ -287,71 +455,128 @@ function render() {
   const targetClass = 'shot-number' + (shotSeconds === 0 ? ' zero' : (shotSeconds <= 5 ? ' danger' : ''));
   if (numEl.className !== targetClass) numEl.className = targetClass;
 
-  if (shotRunning) {
-    dotEl.classList.add('running');
-    lblEl.textContent = 'RUNNING'; lblEl.classList.add('running');
-  } else {
-    dotEl.classList.remove('running');
-    lblEl.textContent = 'STOPPED'; lblEl.classList.remove('running');
+  const isRunning = !!shotRunning;
+  if (_lastRenderedRunning !== isRunning) {
+    _lastRenderedRunning = isRunning;
+    if (isRunning) {
+      dotEl.classList.add('running');
+      lblEl.textContent = 'RUNNING'; lblEl.classList.add('running');
+    } else {
+      dotEl.classList.remove('running');
+      lblEl.textContent = 'STOPPED'; lblEl.classList.remove('running');
+    }
   }
 }
 
-// ── SSE ── Server pushes every second — no local tick needed ──
+// ── SSE / Firebase Sync ──
 function connectSSE() {
   if (useFirebase && db) {
     const ns = document.getElementById('noSignal');
-    ns.classList.remove('show');
-    db.ref(`states/${fbUser}`).on('value', snapshot => {
-      if (Date.now() - _lastLocalMsgTime < 2000) return;
+    db.ref('.info/connected').on('value', s => {
+      const ok = (s.val() === true);
+      if (ok) ns.classList.remove('show');
+      else ns.classList.add('show');
+    });
+    db.ref('.info/serverTimeOffset').on('value', s => {
+      _serverTimeOffset = s.val() || 0;
+      if (!_buzzSeen) _lastBuzzTime = serverNow();
+    });
+    db.ref(`shotclock/${fbUser}`).on('value', snapshot => {
       const d = snapshot.val();
-      if (!d) return;
-      const prevSec = shotSeconds;
-      if (d.shotSeconds != null) shotSeconds = d.shotSeconds;
-      shotRunning = !!d.shotRunning;
-      render();
-      if (shotSeconds === 0 && prevSec > 0 && (Date.now() - _lastBuzzTime > 1500)) {
-        _lastBuzzTime = Date.now();
-        playBuzz();
+      if (d) {
+        applyShotClockData(d);
+      } else if (!_shotFallbackDone) {
+        _shotFallbackDone = true;
+        Promise.all([
+          db.ref(`states/${fbUser}/shotSeconds`).once('value'),
+          db.ref(`states/${fbUser}/shotRunning`).once('value')
+        ]).then(([secSnap, runSnap]) => {
+          if (_lastShotUpdatedAt > 0) return;
+          const sec = secSnap.val();
+          const run = runSnap.val();
+          if (sec != null || run != null) {
+            const s = sec != null ? Number(sec) : 24;
+            const r = !!run && s > 0;
+            const now = serverNow();
+            applyShotClockData({
+              running: r,
+              remainingMs: s * 1000,
+              endAt: r ? now + s * 1000 : null,
+              seconds: s,
+              updatedAt: 1,
+              updatedBy: 'legacy_fallback'
+            });
+          }
+        }).catch(() => {});
       }
     });
     db.ref(`buzz/${fbUser}`).on('value', snapshot => {
-      if (Date.now() - _lastLocalMsgTime < 2000) return;
       const msg = snapshot.val();
       if (!msg || msg.timestamp <= _lastBuzzTime) return;
+      if (shotSeconds === 0 && !shotRunning && (Date.now() - _lastAutoBuzzWallTime < 1500)) {
+        _lastBuzzTime = msg.timestamp;
+        return;
+      }
+      _buzzSeen = true;
       _lastBuzzTime = msg.timestamp;
       if (msg.kind === 'shot') playBuzz();
     });
     return;
   }
+
   const ns = document.getElementById('noSignal');
   ns.classList.add('show');
 
   const es = new EventSource(`${SERVER_URL}/events?user=${encodeURIComponent(currentUser)}`);
 
-  es.onopen = () => ns.classList.remove('show');
+  es.onopen = () => {
+    _sseConnected = true;
+    ns.classList.remove('show');
+  };
 
   es.onmessage = (e) => {
     try {
       const msg = JSON.parse(e.data);
       if (msg.type === 'state') {
-        if (Date.now() - _lastLocalMsgTime < 2000) return;
         const d = msg.data;
-        const prevSec = shotSeconds;
-        shotSeconds = d.shotSeconds != null ? d.shotSeconds : shotSeconds;
-        shotRunning = !!d.shotRunning;
-        render();
-        if (shotSeconds === 0 && prevSec > 0 && (Date.now() - _lastBuzzTime > 1500)) {
-          _lastBuzzTime = Date.now();
-          playBuzz();
+        if (!d) return;
+        if (d.serverTime != null) {
+          _serverTimeOffset = d.serverTime - Date.now();
+          if (!_buzzSeen) _lastBuzzTime = serverNow();
+        }
+        if (d.shotUpdatedAt != null || d.shotEndAt != null || d.shotRemainingMs != null) {
+          applyShotClockData({
+            running: !!d.shotRunning,
+            remainingMs: d.shotRemainingMs != null ? d.shotRemainingMs : ((d.shotSeconds != null ? d.shotSeconds : 24) * 1000),
+            endAt: d.shotEndAt != null ? d.shotEndAt : null,
+            seconds: d.shotSeconds != null ? d.shotSeconds : 24,
+            updatedAt: d.shotUpdatedAt || Date.now(),
+            updatedBy: 'server'
+          });
+        } else {
+          const prevSec = shotSeconds;
+          shotSeconds = d.shotSeconds != null ? d.shotSeconds : shotSeconds;
+          shotRunning = !!d.shotRunning;
+          render();
+          if (shotSeconds === 0 && prevSec > 0 && (Date.now() - _lastAutoBuzzWallTime > 1500)) {
+            _lastAutoBuzzWallTime = Date.now();
+            _buzzSeen = true;
+            _lastBuzzTime = serverNow();
+            playBuzz();
+          }
         }
       } else if (msg.type === 'buzz' && msg.kind === 'shot') {
-        if (Date.now() - _lastLocalMsgTime < 2000) return;
+        if (shotSeconds === 0 && !shotRunning && (Date.now() - _lastAutoBuzzWallTime < 1500)) return;
+        if (msg.timestamp && msg.timestamp <= _lastBuzzTime) return;
+        _buzzSeen = true;
+        _lastBuzzTime = msg.timestamp || serverNow();
         playBuzz();
       }
     } catch (_) {}
   };
 
   es.onerror = () => {
+    _sseConnected = false;
     ns.classList.add('show');
     es.close();
     setTimeout(connectSSE, 2000);
@@ -375,22 +600,31 @@ document.addEventListener('fullscreenchange', () => {
 });
 
 // ── Init ──
+render();
 if (useFirebase && db) {
-  db.ref(`states/${fbUser}`).once('value').then(d => {
-    const data = d.val();
-    if (data) {
-      if (data.shotSeconds != null) shotSeconds = data.shotSeconds;
-      shotRunning = !!data.shotRunning;
-      render();
-    }
-  }).catch(() => {}).finally(() => connectSSE());
+  connectSSE();
 } else {
   fetch(`${SERVER_URL}/state?user=${encodeURIComponent(currentUser)}`)
     .then(r => r.json())
     .then(d => {
-      if (d.shotSeconds != null) shotSeconds = d.shotSeconds;
-      shotRunning = !!d.shotRunning;
-      render();
+      if (d.serverTime != null) {
+        _serverTimeOffset = d.serverTime - Date.now();
+        if (!_buzzSeen) _lastBuzzTime = serverNow();
+      }
+      if (d.shotUpdatedAt != null || d.shotEndAt != null || d.shotRemainingMs != null) {
+        applyShotClockData({
+          running: !!d.shotRunning,
+          remainingMs: d.shotRemainingMs != null ? d.shotRemainingMs : ((d.shotSeconds != null ? d.shotSeconds : 24) * 1000),
+          endAt: d.shotEndAt != null ? d.shotEndAt : null,
+          seconds: d.shotSeconds != null ? d.shotSeconds : 24,
+          updatedAt: d.shotUpdatedAt || 1,
+          updatedBy: 'server'
+        });
+      } else {
+        if (d.shotSeconds != null) shotSeconds = d.shotSeconds;
+        shotRunning = !!d.shotRunning;
+        render();
+      }
     })
     .catch(() => {})
     .finally(() => connectSSE());

@@ -439,7 +439,7 @@ const DEF={
 let S={...DEF};
 let aiSyncActive = false;
 let aiState = { gameSeconds: null, clockStr: null, homeScore: null, awayScore: null, quarter: null, shotSeconds: null };
-let lH=-1,lA=-1,_lb=0;
+let lH=-1,lA=-1,_lb=Date.now();
 let _lastLocalMsgTime=0;
 let _ll=0;
 
@@ -553,7 +553,7 @@ function applyStreamData(data) {
     _lastDedicatedShotCamTime = Date.now();
   }
   if (data.shotClockStream !== undefined) {
-    if (role === 'shot' || !isLocalShotOnly || Date.now() - _lastDedicatedShotCamTime > 45000) {
+    if (role === 'shot' || Date.now() - _lastDedicatedShotCamTime > 45000) {
       S.shotClockStream = data.shotClockStream;
     }
   }
@@ -566,7 +566,7 @@ function applyStreamData(data) {
       if (data.enabledCrops.period === false) S.periodStream = null;
     }
     if (data.enabledCrops.shot === false) {
-      if (role === 'shot' || !isLocalShotOnly || Date.now() - _lastDedicatedShotCamTime > 45000) {
+      if (role === 'shot' || Date.now() - _lastDedicatedShotCamTime > 45000) {
         S.shotClockStream = null;
       }
     }
@@ -580,6 +580,80 @@ function getEffState() {
 }
 
 let _lastStateMsgTime = 0;
+let _serverTimeOffset = 0;
+function serverNow() { return Date.now() + _serverTimeOffset; }
+
+let _shotState = { running: false, remainingMs: 24000, endAt: null, seconds: 24, updatedAt: 0 };
+let _shotTimer = null;
+
+function getShotRemainingMs(st) {
+  if (st.running && st.endAt != null) {
+    return Math.max(0, st.endAt - serverNow());
+  }
+  if (st.remainingMs != null) return Math.max(0, st.remainingMs);
+  return Math.max(0, (st.seconds != null ? st.seconds : 24) * 1000);
+}
+
+function getShotDisplaySeconds(remMs) {
+  return Math.max(0, Math.ceil(remMs / 1000));
+}
+
+function updateShotClockFromState(forceRender) {
+  const remMs = getShotRemainingMs(_shotState);
+  const sec = getShotDisplaySeconds(remMs);
+  const prevSec = S.shotSeconds;
+  const prevRunning = S.shotRunning;
+  const nextRunning = !!(_shotState.running && remMs > 0);
+  if (!nextRunning && _shotState.running && remMs === 0) {
+    _shotState.running = false;
+    _shotState.remainingMs = 0;
+    _shotState.endAt = null;
+    _shotState.seconds = 0;
+  }
+  S.shotSeconds = sec;
+  S.shotRunning = nextRunning;
+  if (forceRender || sec !== prevSec || nextRunning !== prevRunning) {
+    tock();
+  }
+}
+
+function syncShotTimer() {
+  if (_shotState.running && _shotState.endAt != null) {
+    if (!_shotTimer) {
+      _shotTimer = setInterval(() => {
+        if (!_shotState.running || _shotState.endAt == null) {
+          clearInterval(_shotTimer);
+          _shotTimer = null;
+          return;
+        }
+        updateShotClockFromState(false);
+      }, 100);
+    }
+  } else if (_shotTimer) {
+    clearInterval(_shotTimer);
+    _shotTimer = null;
+  }
+}
+
+function applyShotClockData(d) {
+  if (!d || (d.updatedAt != null && d.updatedAt < _shotState.updatedAt)) return;
+  _shotState = {
+    running: !!d.running,
+    remainingMs: d.remainingMs != null ? Math.max(0, d.remainingMs) : (d.seconds != null ? Math.max(0, d.seconds * 1000) : _shotState.remainingMs),
+    endAt: d.endAt != null ? d.endAt : null,
+    seconds: d.seconds != null ? d.seconds : getShotDisplaySeconds(d.remainingMs != null ? d.remainingMs : 24000),
+    updatedAt: d.updatedAt != null ? d.updatedAt : 1
+  };
+  updateShotClockFromState(true);
+  syncShotTimer();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && _shotState.updatedAt > 0) {
+    updateShotClockFromState(true);
+    syncShotTimer();
+  }
+});
 
 function hasStateNonClockChanged(oldS, newD) {
   if (!oldS || !newD) return true;
@@ -596,8 +670,6 @@ function hasStateNonClockChanged(oldS, newD) {
 
 function applyStateMessage(msgData) {
   _lastStateMsgTime = Date.now();
-  _ll = Date.now();
-  _lastLocalMsgTime = Date.now();
   if (!msgData) return;
   if (msgData.invertStates) {
     cropInvertStates = Object.assign(cropInvertStates, msgData.invertStates);
@@ -614,6 +686,17 @@ function applyStateMessage(msgData) {
   }
   const nonClockChanged = hasStateNonClockChanged(S, msgData);
   S = { ...S, ...msgData };
+  if (_shotState.updatedAt > 0) {
+    const remMs = getShotRemainingMs(_shotState);
+    S.shotSeconds = getShotDisplaySeconds(remMs);
+    S.shotRunning = !!(_shotState.running && remMs > 0);
+  } else if (msgData.shotEndAt !== undefined || msgData.shotRemainingMs !== undefined) {
+    const remMs = (msgData.shotRunning && msgData.shotEndAt != null)
+      ? Math.max(0, msgData.shotEndAt - serverNow())
+      : (msgData.shotRemainingMs != null ? Math.max(0, msgData.shotRemainingMs) : (msgData.shotSeconds != null ? msgData.shotSeconds * 1000 : S.shotSeconds * 1000));
+    S.shotSeconds = getShotDisplaySeconds(remMs);
+    if (msgData.shotRunning !== undefined) S.shotRunning = !!(msgData.shotRunning && remMs > 0);
+  }
   if (nonClockChanged) {
     draw();
   } else {
@@ -624,11 +707,19 @@ function applyStateMessage(msgData) {
 
 function handleBCMessage(e) {
   if (!e || !e.data) return;
-  if (e.data.type === 'state') {
+  if (e.data.user && e.data.user !== FU) return;
+  if (e.data.type === 'shotclock') {
+    applyShotClockData(e.data.data);
+  } else if (e.data.type === 'state') {
+    _ll = Date.now();
     applyStateMessage(e.data.data);
   } else if (e.data.type === 'stream') {
-    _lastLocalMsgTime = Date.now();
     applyStreamData(e.data.data);
+  } else if (e.data.type === 'buzz') {
+    if (e.data.timestamp > _lb) {
+      _lb = e.data.timestamp;
+      e.data.kind === 'game' ? gbuzz() : sbuzz();
+    }
   }
 }
 
@@ -906,7 +997,7 @@ function sync(){
       if(S.gameSeconds>0){S.gameSeconds--;tock();}else{clearInterval(tT);gbuzz();}
     },1000);
   }
-  if(S.shotRunning){
+  if(_shotState.updatedAt === 0 && S.shotRunning){
     sT=setInterval(()=>{
       if(Date.now() - _lastStateMsgTime < 3000) return;
       if(S.shotSeconds>0){S.shotSeconds--;tock();}else{clearInterval(sT);sbuzz();}
@@ -936,6 +1027,8 @@ function sbuzz(){ _shotBuzzer.currentTime = 0; _shotBuzzer.play().catch(()=>{});
 /* ══ CONNECT ══ */
 function conn(){
   if(useFB&&db){
+    db.ref('.info/serverTimeOffset').on('value',s=>{_serverTimeOffset=s.val()||0;});
+    db.ref(`shotclock/${FU}`).on('value',sn=>{const d=sn.val();if(d)applyShotClockData(d);});
     db.ref(`states/${FU}`).on('value',sn=>{
       if(Date.now()-_ll<2000)return;
       const d=sn.val();
@@ -952,6 +1045,8 @@ function conn(){
       const m=JSON.parse(e.data);
       if(m.type==='buzz'){
         m.kind==='game'?gbuzz():sbuzz();
+      } else if(m.type==='shotclock'){
+        applyShotClockData(m.data);
       } else if(m.type==='state'){
         applyStateMessage(m.data);
       } else if(m.type==='stream'){
@@ -962,9 +1057,10 @@ function conn(){
   es.onerror=()=>{es.close();setTimeout(conn,2000);};
 }
 if(useFB&&db){
-  db.ref(`states/${FU}`).once('value').then(sn=>{const d=sn.val();if(d){S={...DEF,...d};draw();sync();}}).catch(()=>{}).finally(()=>conn());
+  conn();
+  db.ref(`states/${FU}`).once('value').then(sn=>{const d=sn.val();if(d)applyStateMessage(d);}).catch(()=>{});
 }
-else{fetch(`${SRV}/state?user=${encodeURIComponent(CU)}`).then(r=>r.json()).then(d=>{if(Object.keys(d).length){S={...DEF,...d};draw();sync();}}).catch(()=>{}).finally(()=>conn());}
+else{fetch(`${SRV}/state?user=${encodeURIComponent(CU)}`).then(r=>r.json()).then(d=>{if(Object.keys(d).length){applyStateMessage(d);}}).catch(()=>{}).finally(()=>conn());}
 </script>
 </body>
 </html>

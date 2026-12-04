@@ -150,9 +150,18 @@ const PORT = process.env.PORT || 3000;
 
 let states = {}; // userEmail -> state
 let logos = {}; // userEmail -> { home: null, away: null }
+const streamCache = {}; // userEmail -> { gameClockStream, homeScoreStream, ... }
 let sseClients = {}; // userEmail -> [res, res, ...]
 let gameTimers = {}; // userEmail -> interval
 let shotTimers = {}; // userEmail -> interval
+
+function getServerShotRemainingMs(st) {
+  if (st.shotRunning && st.shotEndAt != null) {
+    return Math.max(0, st.shotEndAt - Date.now());
+  }
+  if (st.shotRemainingMs != null) return Math.max(0, st.shotRemainingMs);
+  return Math.max(0, (st.shotSeconds != null ? st.shotSeconds : 24) * 1000);
+}
 
 function getOrCreateUser(user) {
   const u = user || 'default';
@@ -167,6 +176,9 @@ function getOrCreateUser(user) {
       quarter: 1,
       gameSeconds: 600,
       shotSeconds: 24,
+      shotRemainingMs: 24000,
+      shotEndAt: null,
+      shotUpdatedAt: 0,
       gameRunning: false,
       shotRunning: false,
       timerPresetSeconds: 600,
@@ -180,6 +192,9 @@ function getOrCreateUser(user) {
   if (!logos[u]) {
     logos[u] = { home: null, away: null };
   }
+  if (!streamCache[u]) {
+    streamCache[u] = {};
+  }
   if (!sseClients[u]) {
     sseClients[u] = [];
   }
@@ -188,10 +203,18 @@ function getOrCreateUser(user) {
 
 function fullState(u) {
   const user = getOrCreateUser(u);
+  const st = states[user];
+  const remMs = getServerShotRemainingMs(st);
+  const shotSec = st.shotRunning ? Math.ceil(remMs / 1000) : (st.shotSeconds != null ? st.shotSeconds : Math.ceil(remMs / 1000));
   return {
-    ...states[user],
-    homeLogo: logos[user].home !== null ? logos[user].home : (states[user].homeLogo || null),
-    awayLogo: logos[user].away !== null ? logos[user].away : (states[user].awayLogo || null),
+    ...st,
+    shotSeconds: shotSec,
+    shotRemainingMs: remMs,
+    shotEndAt: st.shotRunning ? (st.shotEndAt ?? null) : null,
+    shotUpdatedAt: st.shotUpdatedAt || 0,
+    serverTime: Date.now(),
+    homeLogo: logos[user].home !== null ? logos[user].home : (st.homeLogo || null),
+    awayLogo: logos[user].away !== null ? logos[user].away : (st.awayLogo || null),
   };
 }
 
@@ -224,26 +247,53 @@ function stopGameClock(u) {
 function startShotClock(u) {
   const user = getOrCreateUser(u);
   if (shotTimers[user]) { clearInterval(shotTimers[user]); shotTimers[user] = null; }
-  if (!(states[user].shotSeconds > 0)) return;
-  states[user].shotRunning = true;
+  const st = states[user];
+  const remMs = getServerShotRemainingMs(st);
+  if (remMs <= 0) return;
+  const now = Date.now();
+  st.shotRunning = true;
+  st.shotRemainingMs = remMs;
+  st.shotEndAt = now + remMs;
+  st.shotSeconds = Math.ceil(remMs / 1000);
+  st.shotUpdatedAt = now;
+
+  let lastPushedSec = st.shotSeconds;
   shotTimers[user] = setInterval(() => {
-    states[user].shotSeconds = Math.max(0, (states[user].shotSeconds || 0) - 1);
-    if (states[user].shotSeconds <= 0) {
-      states[user].shotSeconds = 0;
+    const tNow = Date.now();
+    const leftMs = st.shotEndAt != null ? Math.max(0, st.shotEndAt - tNow) : 0;
+    st.shotRemainingMs = leftMs;
+    const sec = Math.ceil(leftMs / 1000);
+    st.shotSeconds = sec;
+
+    if (leftMs <= 0 || (st.shotEndAt != null && tNow >= st.shotEndAt)) {
+      st.shotSeconds = 0;
+      st.shotRemainingMs = 0;
+      st.shotEndAt = null;
+      st.shotUpdatedAt = tNow;
       stopShotClock(user);
       pushToAll(user, { type: 'state', data: fullState(user) });
-      pushToAll(user, { type: 'buzz', kind: 'shot' });
-    } else {
+      pushToAll(user, { type: 'buzz', kind: 'shot', timestamp: tNow });
+    } else if (sec !== lastPushedSec) {
+      lastPushedSec = sec;
       pushToAll(user, { type: 'state', data: fullState(user) });
     }
-  }, 1000);
+  }, 100);
   pushToAll(user, { type: 'state', data: fullState(user) });
 }
 
 function stopShotClock(u) {
   const user = getOrCreateUser(u);
   if (shotTimers[user]) { clearInterval(shotTimers[user]); shotTimers[user] = null; }
-  states[user].shotRunning = false;
+  const st = states[user];
+  const now = Date.now();
+  if (st.shotRunning && st.shotEndAt != null) {
+    const remMs = Math.max(0, st.shotEndAt - now);
+    st.shotRemainingMs = remMs;
+    st.shotSeconds = Math.ceil(remMs / 1000);
+  }
+  st.shotRunning = false;
+  st.shotEndAt = null;
+  st.shotUpdatedAt = now;
 }
 // ──────────────────────────────────────────────────────────────────────────
 
@@ -305,6 +355,7 @@ function pushToAll(u, payload) {
   const user = getOrCreateUser(u);
   const msg = 'data: ' + JSON.stringify(payload) + '\n\n';
   sseClients[user] = sseClients[user].filter(res => {
+    if (!res || res.writableEnded || res.destroyed) return false;
     try { res.write(msg); return true; } catch(e) { return false; }
   });
 }
@@ -448,17 +499,56 @@ const requestHandler = async (req, res) => {
           }
 
         } else if (cmd === 'shot_reset') {
-          stopShotClock(user);
-          states[user].shotSeconds = seconds || 24;
-          startShotClock(user);
+          const wasRunning = !!states[user].shotRunning;
+          if (shotTimers[user]) { clearInterval(shotTimers[user]); shotTimers[user] = null; }
+          const resetSec = seconds != null ? Math.max(0, parseInt(seconds, 10) || 24) : 24;
+          const now = Date.now();
+          states[user].shotRunning = false;
+          states[user].shotSeconds = resetSec;
+          states[user].shotRemainingMs = resetSec * 1000;
+          states[user].shotEndAt = null;
+          states[user].shotUpdatedAt = now;
+          if (wasRunning && resetSec > 0) {
+            startShotClock(user);
+          } else {
+            pushToAll(user, { type: 'state', data: fullState(user) });
+          }
 
         } else if (cmd === 'shot_set') {
-          states[user].shotSeconds = Math.max(0, parseInt(seconds, 10) || 0);
+          const now = Date.now();
+          const setSec = Math.max(0, parseInt(seconds, 10) || 0);
+          const remMs = setSec * 1000;
+          states[user].shotSeconds = setSec;
+          states[user].shotRemainingMs = remMs;
+          if (setSec === 0) {
+            if (shotTimers[user]) { clearInterval(shotTimers[user]); shotTimers[user] = null; }
+            states[user].shotRunning = false;
+            states[user].shotEndAt = null;
+          } else if (states[user].shotRunning) {
+            states[user].shotEndAt = now + remMs;
+          } else {
+            states[user].shotEndAt = null;
+          }
+          states[user].shotUpdatedAt = now;
           pushToAll(user, { type: 'state', data: fullState(user) });
 
         } else if (cmd === 'shot_adjust') {
+          const now = Date.now();
           const delta = parseInt(seconds, 10) || 0;
-          states[user].shotSeconds = Math.max(0, (states[user].shotSeconds || 0) + delta);
+          const curMs = getServerShotRemainingMs(states[user]);
+          const remMs = Math.max(0, curMs + delta * 1000);
+          states[user].shotRemainingMs = remMs;
+          states[user].shotSeconds = Math.ceil(remMs / 1000);
+          if (remMs === 0) {
+            if (shotTimers[user]) { clearInterval(shotTimers[user]); shotTimers[user] = null; }
+            states[user].shotRunning = false;
+            states[user].shotEndAt = null;
+          } else if (states[user].shotRunning) {
+            states[user].shotEndAt = now + remMs;
+          } else {
+            states[user].shotEndAt = null;
+          }
+          states[user].shotUpdatedAt = now;
           pushToAll(user, { type: 'state', data: fullState(user) });
 
         } else if (cmd === 'reset_all') {
@@ -477,6 +567,9 @@ const requestHandler = async (req, res) => {
             quarter: 1,
             gameSeconds: preset,
             shotSeconds: 24,
+            shotRemainingMs: 24000,
+            shotEndAt: null,
+            shotUpdatedAt: Date.now(),
             gameRunning: false,
             shotRunning: false,
             timerPresetSeconds: preset,
@@ -486,6 +579,7 @@ const requestHandler = async (req, res) => {
             rp2Value: states[user].rp2Value || '',
             barColor: states[user].barColor || '#0d1117',
             possession: null,
+            aiSyncEnabled: states[user].aiSyncEnabled || false,
           };
           pushToAll(user, { type: 'state', data: fullState(user) });
         }
@@ -505,15 +599,15 @@ const requestHandler = async (req, res) => {
 
         const incoming = JSON.parse(b);
 
-        if (incoming.gameClockStream) states[user].gameClockStream = incoming.gameClockStream;
-        if (incoming.homeScoreStream) states[user].homeScoreStream = incoming.homeScoreStream;
-        if (incoming.awayScoreStream) states[user].awayScoreStream = incoming.awayScoreStream;
-        if (incoming.periodStream) states[user].periodStream = incoming.periodStream;
-        if (incoming.shotClockStream) states[user].shotClockStream = incoming.shotClockStream;
-        if (incoming.fullFrame) states[user].fullFrame = incoming.fullFrame;
-        if (incoming.crops) states[user].crops = incoming.crops;
-        if (incoming.aspectRatio) states[user].aspectRatio = incoming.aspectRatio;
-        if (incoming.streamActive !== undefined) states[user].streamActive = incoming.streamActive;
+        if (incoming.gameClockStream) streamCache[user].gameClockStream = incoming.gameClockStream;
+        if (incoming.homeScoreStream) streamCache[user].homeScoreStream = incoming.homeScoreStream;
+        if (incoming.awayScoreStream) streamCache[user].awayScoreStream = incoming.awayScoreStream;
+        if (incoming.periodStream) streamCache[user].periodStream = incoming.periodStream;
+        if (incoming.shotClockStream) streamCache[user].shotClockStream = incoming.shotClockStream;
+        if (incoming.fullFrame) streamCache[user].fullFrame = incoming.fullFrame;
+        if (incoming.crops) streamCache[user].crops = incoming.crops;
+        if (incoming.aspectRatio) streamCache[user].aspectRatio = incoming.aspectRatio;
+        if (incoming.streamActive !== undefined) streamCache[user].streamActive = incoming.streamActive;
 
         pushToAll(user, { type: 'stream', data: incoming });
       } catch(e) {}
@@ -532,15 +626,15 @@ const requestHandler = async (req, res) => {
           
         const incoming = JSON.parse(b);
 
-        if (incoming.gameClockStream) states[user].gameClockStream = incoming.gameClockStream;
-        if (incoming.homeScoreStream) states[user].homeScoreStream = incoming.homeScoreStream;
-        if (incoming.awayScoreStream) states[user].awayScoreStream = incoming.awayScoreStream;
-        if (incoming.periodStream) states[user].periodStream = incoming.periodStream;
-        if (incoming.shotClockStream) states[user].shotClockStream = incoming.shotClockStream;
-        if (incoming.fullFrame) states[user].fullFrame = incoming.fullFrame;
-        if (incoming.crops) states[user].crops = incoming.crops;
-        if (incoming.aspectRatio) states[user].aspectRatio = incoming.aspectRatio;
-        if (incoming.streamActive !== undefined) states[user].streamActive = incoming.streamActive;
+        if (incoming.gameClockStream) streamCache[user].gameClockStream = incoming.gameClockStream;
+        if (incoming.homeScoreStream) streamCache[user].homeScoreStream = incoming.homeScoreStream;
+        if (incoming.awayScoreStream) streamCache[user].awayScoreStream = incoming.awayScoreStream;
+        if (incoming.periodStream) streamCache[user].periodStream = incoming.periodStream;
+        if (incoming.shotClockStream) streamCache[user].shotClockStream = incoming.shotClockStream;
+        if (incoming.fullFrame) streamCache[user].fullFrame = incoming.fullFrame;
+        if (incoming.crops) streamCache[user].crops = incoming.crops;
+        if (incoming.aspectRatio) streamCache[user].aspectRatio = incoming.aspectRatio;
+        if (incoming.streamActive !== undefined) streamCache[user].streamActive = incoming.streamActive;
 
         pushToAll(user, { type: 'stream', data: incoming });
       } catch(e) {}
@@ -559,6 +653,9 @@ const requestHandler = async (req, res) => {
         delete incoming.shotRunning;
         delete incoming.gameSeconds;
         delete incoming.shotSeconds;
+        delete incoming.shotRemainingMs;
+        delete incoming.shotEndAt;
+        delete incoming.shotUpdatedAt;
 
         // Store old scores for replay comparison
         const prevHomeScore = states[user].homeScore || 0;
@@ -589,7 +686,7 @@ const requestHandler = async (req, res) => {
     readBody(req).then(b => {
       let kind = 'game';
       try { kind = JSON.parse(b).kind || 'game'; } catch(e) {}
-      pushToAll(user, { type: 'buzz', kind });
+      pushToAll(user, { type: 'buzz', kind, timestamp: Date.now() });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end('{"ok":true}');
     });
@@ -632,14 +729,21 @@ const requestHandler = async (req, res) => {
     if (Object.keys(uState).length) {
       res.write('data: ' + JSON.stringify({ type: 'state', data: uState }) + '\n\n');
     }
-    const ping = setInterval(() => {
-      try { res.write(': ping\n\n'); } catch(e) { clearInterval(ping); }
-    }, 20000);
+    if (streamCache[user] && Object.keys(streamCache[user]).length) {
+      res.write('data: ' + JSON.stringify({ type: 'stream', data: streamCache[user] }) + '\n\n');
+    }
     sseClients[user].push(res);
-    req.on('close', () => {
+    const cleanup = () => {
       clearInterval(ping);
       sseClients[user] = sseClients[user].filter(c => c !== res);
-    });
+    };
+    const ping = setInterval(() => {
+      if (res.writableEnded || res.destroyed) { cleanup(); return; }
+      try { res.write(': ping\n\n'); } catch(e) { cleanup(); }
+    }, 20000);
+    req.on('close', cleanup);
+    res.on('error', cleanup);
+    res.on('close', cleanup);
     return;
   }
 
