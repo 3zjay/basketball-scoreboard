@@ -264,6 +264,7 @@ let shotState = {
   updatedAt: 0,
   updatedBy: ''
 };
+const _pageLoadTime = Date.now();
 let _lastShotUpdatedAt = 0;
 let _lastLocalShotCmdTime = 0;
 let _shotTickTimer = null;
@@ -274,6 +275,8 @@ let _shotFallbackDone = false;
 let _sseConnected = false;
 
 let _lastBuzzTime = Date.now();
+let _buzzListenerReady = false;
+let _lastBuzzId = '';
 let _buzzSeen = false;
 let _lastAutoBuzzWallTime = 0;
 let _lastRenderedRunning = null;
@@ -287,6 +290,18 @@ function applyShotClockData(d) {
   const updAt = d.updatedAt != null ? Number(d.updatedAt) : 0;
   if (updAt < _lastShotUpdatedAt) return;
   if (d.updatedBy !== myClientId && (Date.now() - _lastLocalShotCmdTime < 350)) return;
+
+  const isStaleOnLoad = (Date.now() - _pageLoadTime < 5000);
+  if (isStaleOnLoad && d.running && d.endAt != null && (serverNow() - Number(d.endAt) > 2000)) {
+    _lastShotUpdatedAt = updAt;
+    clearShotExactTimers();
+    shotState = { running: false, remainingMs: 0, endAt: null, seconds: 0, updatedAt: updAt, updatedBy: d.updatedBy || '' };
+    shotRunning = false;
+    shotSeconds = 0;
+    syncShotTicker();
+    render();
+    return;
+  }
 
   _lastShotUpdatedAt = updAt;
   const remMs = getShotRemainingMs(d);
@@ -434,9 +449,11 @@ bc.onmessage = (e) => {
     }
   } else if (msg.type === 'buzz') {
     if (msg.kind === 'shot') {
+      if (msg.id && msg.id === _lastBuzzId) return;
       if (Date.now() - _lastAutoBuzzWallTime < 1500) return;
       if (msg.timestamp && msg.timestamp <= _lastBuzzTime) return;
       _buzzSeen = true;
+      if (msg.id) _lastBuzzId = msg.id;
       _lastBuzzTime = msg.timestamp || serverNow();
       playBuzz();
     }
@@ -550,17 +567,6 @@ function ensureAudioCtx() {
 
 function initAudio() {
   ensureAudioCtx();
-  if (!_audioWarmed) {
-    _audioWarmed = true;
-    try {
-      _buzzAudio.volume = 0;
-      _buzzAudio.play().then(() => {
-        _buzzAudio.pause();
-        _buzzAudio.currentTime = BUZZER_TRIM_SEC;
-        _buzzAudio.volume = 1.0;
-      }).catch(() => { _audioWarmed = false; });
-    } catch (e) { _audioWarmed = false; }
-  }
   requestWakeLock();
   const unlockEl = document.getElementById('unlock');
   if (unlockEl) unlockEl.style.display = 'none';
@@ -707,12 +713,25 @@ function connectSSE() {
     });
     db.ref(`buzz/${fbUser}`).on('value', snapshot => {
       const msg = snapshot.val();
-      if (!msg || msg.timestamp <= _lastBuzzTime) return;
+      if (!_buzzListenerReady) {
+        _buzzListenerReady = true;
+        if (msg) {
+          if (msg.id) _lastBuzzId = msg.id;
+          if (msg.timestamp) _lastBuzzTime = Math.max(_lastBuzzTime, msg.timestamp);
+        }
+        return;
+      }
+      if (!msg) return;
+      if (msg.id && msg.id === _lastBuzzId) return;
+      if (!msg.timestamp || Math.abs(serverNow() - msg.timestamp) > 4000) return;
+      if (msg.timestamp <= _lastBuzzTime) return;
       if (Date.now() - _lastAutoBuzzWallTime < 1500) {
+        _lastBuzzId = msg.id || '';
         _lastBuzzTime = msg.timestamp;
         return;
       }
       _buzzSeen = true;
+      _lastBuzzId = msg.id || '';
       _lastBuzzTime = msg.timestamp;
       if (msg.kind === 'shot') playBuzz();
     });

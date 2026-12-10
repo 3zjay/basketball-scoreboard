@@ -716,12 +716,18 @@ function handleBCMessage(e) {
   } else if (e.data.type === 'stream') {
     applyStreamData(e.data.data);
   } else if (e.data.type === 'buzz') {
+    if (e.data.id && e.data.id === _lastBuzzId) return;
+    if (Date.now() - _lastBuzzWallTime < 1500) return;
     if (e.data.timestamp > _lb) {
+      if (e.data.id) _lastBuzzId = e.data.id;
       _lb = e.data.timestamp;
+      _lastBuzzWallTime = Date.now();
       e.data.kind === 'game' ? gbuzz() : sbuzz();
     }
   }
 }
+let _lastBuzzWallTime = 0;
+let _lastBuzzId = '';
 
 const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('hc_scoreboard_sync') : null;
 if (bc) bc.onmessage = handleBCMessage;
@@ -1015,12 +1021,6 @@ const _shotBuzzer = new Audio('/buzzer.mp3');
 _shotBuzzer.volume = 1.0;
 _shotBuzzer.load();
 
-window.addEventListener('load', () => {
-  [_gameBuzzer, _shotBuzzer].forEach(a => {
-    a.play().then(() => { a.pause(); a.currentTime = 0; }).catch(() => {});
-  });
-});
-
 function gbuzz(){ _gameBuzzer.currentTime = 0; _gameBuzzer.play().catch(()=>{}); }
 function sbuzz(){ _shotBuzzer.currentTime = 0; _shotBuzzer.play().catch(()=>{}); }
 
@@ -1036,7 +1036,25 @@ function conn(){
       applyStateMessage(d);
     });
     db.ref(`ocr/${FU}`).on('value',sn=>{const d=sn.val();if(d)applyStreamData(d);});
-    db.ref(`buzz/${FU}`).on('value',sn=>{if(Date.now()-_ll<2000)return;const m=sn.val();if(!m||m.timestamp<=_lb)return;_lb=m.timestamp;m.kind==='game'?gbuzz():sbuzz();});
+    let _buzzListenerReady = false;
+    db.ref(`buzz/${FU}`).on('value',sn=>{
+      const m=sn.val();
+      if(!_buzzListenerReady){
+        _buzzListenerReady=true;
+        if(m){if(m.id)_lastBuzzId=m.id;if(m.timestamp)_lb=Math.max(_lb,m.timestamp);}
+        return;
+      }
+      if(!m)return;
+      if(m.id&&m.id===_lastBuzzId)return;
+      if(!m.timestamp||Math.abs(serverNow()-m.timestamp)>4000)return;
+      if(Date.now()-_ll<2000)return;
+      if(Date.now()-_lastBuzzWallTime<1500)return;
+      if(m.timestamp<=_lb)return;
+      _lastBuzzId=m.id||'';
+      _lb=m.timestamp;
+      _lastBuzzWallTime=Date.now();
+      m.kind==='game'?gbuzz():sbuzz();
+    });
     return;
   }
   const es=new EventSource(`${SRV}/events?user=${encodeURIComponent(CU)}`);
@@ -1044,6 +1062,10 @@ function conn(){
     try{
       const m=JSON.parse(e.data);
       if(m.type==='buzz'){
+        if(Date.now()-_lastBuzzWallTime<1500)return;
+        if(m.timestamp&&m.timestamp<=_lb)return;
+        _lb=m.timestamp||serverNow();
+        _lastBuzzWallTime=Date.now();
         m.kind==='game'?gbuzz():sbuzz();
       } else if(m.type==='shotclock'){
         applyShotClockData(m.data);

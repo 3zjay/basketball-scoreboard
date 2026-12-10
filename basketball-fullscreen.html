@@ -692,12 +692,6 @@ const _shotBuzzer = new Audio('/buzzer.mp3');
 _shotBuzzer.volume = 1.0;
 _shotBuzzer.load();
 
-window.addEventListener('load', () => {
-  [_gameBuzzer, _shotBuzzer].forEach(a => {
-    a.play().then(() => { a.pause(); a.currentTime = 0; }).catch(() => {});
-  });
-});
-
 function playGameBuzzer(){ _gameBuzzer.currentTime = 0; _gameBuzzer.play().catch(()=>{}); }
 function playShotBuzzer(){ _shotBuzzer.currentTime = 0; _shotBuzzer.play().catch(()=>{}); }
 
@@ -722,10 +716,24 @@ function connectSSE(){
       const d = snapshot.val();
       if (d) applyStreamData(d);
     });
+    let _buzzListenerReady = false;
+    let _lastBuzzId = '';
     db.ref(`buzz/${fbUser}`).on('value', snapshot => {
-      if (Date.now() - _lastLocalMsgTime < 2000) return;
       const msg = snapshot.val();
-      if (!msg || msg.timestamp <= _lastBuzzTime) return;
+      if (!_buzzListenerReady) {
+        _buzzListenerReady = true;
+        if (msg) {
+          if (msg.id) _lastBuzzId = msg.id;
+          if (msg.timestamp) _lastBuzzTime = Math.max(_lastBuzzTime, msg.timestamp);
+        }
+        return;
+      }
+      if (!msg) return;
+      if (msg.id && msg.id === _lastBuzzId) return;
+      if (!msg.timestamp || Math.abs(serverNow() - msg.timestamp) > 4000) return;
+      if (Date.now() - _lastLocalMsgTime < 2000) return;
+      if (msg.timestamp <= _lastBuzzTime) return;
+      _lastBuzzId = msg.id || '';
       _lastBuzzTime = msg.timestamp;
       if(msg.kind==='game') playGameBuzzer(); else playShotBuzzer();
     });

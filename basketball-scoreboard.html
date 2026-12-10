@@ -1281,6 +1281,8 @@ let _lastLocalShotCmdTime = 0;
 let _lastShotDisplaySec = null;
 let _lastZeroBuzzEndAt = 0;
 let _shotOrphanTimer = null;
+let _buzzListenerReady = false;
+let _lastBuzzId = '';
 window.lastBuzzTime = Date.now();
 let shotState = {
   running: false,
@@ -1545,6 +1547,7 @@ function cmd(command, seconds){
 function handleLocalCommand(command, seconds) {
   window.lastManualActionTime = Date.now();
   if (command === 'game_start') {
+    if (!(S.gameSeconds > 0)) return;
     S.gameRunning = true;
     startLocalGameTick();
     renderGameClock();
@@ -2144,36 +2147,16 @@ function ensureAudioCtx() {
 // Unlock preloaded audio on first user interaction (required for mobile/Safari)
 function _unlockBuzzers(){
   ensureAudioCtx();
-  if (_audioWarmed) return;
-  _audioWarmed = true;
-  [_gameBuzzer, _shotBuzzer].forEach(a => {
-    a.volume = 0;
-    a.play().then(() => {
-      a.pause();
-      a.currentTime = BUZZER_TRIM_SEC;
-      a.volume = 1.0;
-      const b = document.getElementById('audioUnlockBanner');
-      if (b) b.style.display = 'none';
-    }).catch(() => { _audioWarmed = false; });
-  });
+  const b = document.getElementById('audioUnlockBanner');
+  if (b) b.style.display = 'none';
 }
 document.addEventListener('touchstart', _unlockBuzzers, { once: true, passive: true });
 document.addEventListener('click',      _unlockBuzzers, { once: true, passive: true });
 
 function unlockAudioManual() {
   ensureAudioCtx();
-  [_gameBuzzer, _shotBuzzer].forEach(a => {
-    a.play().then(() => {
-      a.pause();
-      a.currentTime = BUZZER_TRIM_SEC;
-      a.volume = 1.0;
-      const b = document.getElementById('audioUnlockBanner');
-      if (b) b.style.display = 'none';
-      console.log("Audio successfully unlocked manually.");
-    }).catch(e => {
-      console.warn("Manual unlock failed:", e);
-    });
-  });
+  const b = document.getElementById('audioUnlockBanner');
+  if (b) b.style.display = 'none';
 }
 
 function showAudioUnlock() {
@@ -2274,15 +2257,21 @@ function playShotBuzzer(){
 
 
 function triggerBuzz(kind) {
+  const timestamp = serverNow();
+  const buzzId = myClientId + '_' + timestamp;
+  _lastLocalBuzz = Date.now();
+  _lastBuzzId = buzzId;
+  window.lastBuzzTime = Math.max(window.lastBuzzTime || 0, timestamp);
   // Play locally immediately
   if(kind === 'game') playGameBuzzer(); else playShotBuzzer();
-  const timestamp = Date.now();
-  bc.postMessage({ type: 'buzz', user: fbUser, kind, timestamp });
+  bc.postMessage({ type: 'buzz', user: fbUser, kind, timestamp, id: buzzId, sender: myClientId });
   // Broadcast to all other devices via server or Firebase
   if (useFirebase && db) {
     db.ref(`buzz/${fbUser}`).set({
       kind: kind,
-      timestamp: timestamp
+      timestamp: timestamp,
+      id: buzzId,
+      sender: myClientId
     }).catch(e => console.error(e));
     return;
   }
@@ -2320,8 +2309,9 @@ function startLocalGameTick(){
     }
     else { 
       stopLocalGameTick(); 
-      if (useFirebase && S.gameSeconds === 0 && S.gameRunning) {
-        triggerBuzz('game');
+      if (S.gameRunning) {
+        S.gameRunning = false;
+        renderGameClock();
       }
     }
   }, 1000);
@@ -2538,15 +2528,21 @@ function tickShotClock() {
             if (!alreadyPreBuzzed) {
               triggerBuzz('shot');
             } else {
-              const ts = Date.now();
-              _lastLocalBuzz = ts;
-              window.lastBuzzTime = ts;
-              bc.postMessage({ type: 'buzz', user: fbUser, kind: 'shot', timestamp: ts });
-              db.ref(`buzz/${fbUser}`).set({ kind: 'shot', timestamp: ts }).catch(e => console.error(e));
+              const ts = serverNow();
+              const buzzId = myClientId + '_' + ts;
+              _lastLocalBuzz = Date.now();
+              _lastBuzzId = buzzId;
+              window.lastBuzzTime = Math.max(window.lastBuzzTime || 0, ts);
+              bc.postMessage({ type: 'buzz', user: fbUser, kind: 'shot', timestamp: ts, id: buzzId, sender: myClientId });
+              db.ref(`buzz/${fbUser}`).set({ kind: 'shot', timestamp: ts, id: buzzId, sender: myClientId }).catch(e => console.error(e));
             }
           } else {
             if (!alreadyPreBuzzed) playShotBuzzer();
-            bc.postMessage({ type: 'buzz', user: fbUser, kind: 'shot', timestamp: Date.now() });
+            const ts = serverNow();
+            const buzzId = myClientId + '_' + ts;
+            _lastLocalBuzz = Date.now();
+            _lastBuzzId = buzzId;
+            bc.postMessage({ type: 'buzz', user: fbUser, kind: 'shot', timestamp: ts, id: buzzId, sender: myClientId });
           }
         } else {
           _lastLocalBuzz = Date.now();
@@ -2555,11 +2551,10 @@ function tickShotClock() {
             if (_shotOrphanTimer) clearTimeout(_shotOrphanTimer);
             _shotOrphanTimer = setTimeout(() => {
               _shotOrphanTimer = null;
-              if (_fbConnected && _lastShotUpdatedAt === preZeroUpdatedAt && serverNow() >= expiredEndAt + 400) {
+              if (_fbConnected && !shotState.running && S.shotSeconds === 0 && _lastShotUpdatedAt === preZeroUpdatedAt && serverNow() >= expiredEndAt + 1500) {
                 finalizeShotZero(expiredEndAt);
-                db.ref(`buzz/${fbUser}`).set({ kind: 'shot', timestamp: Date.now() }).catch(e => console.error(e));
               }
-            }, 400);
+            }, 1500);
           }
         }
       } else if (!_sseConnected) {
@@ -2862,12 +2857,19 @@ function loadCustomOptions(){
 // Referee manual buzzer
 let _lastLocalBuzz = 0;
 function refBuzzer(){
+  const timestamp = serverNow();
+  const buzzId = myClientId + '_' + timestamp;
   _lastLocalBuzz = Date.now();
+  _lastBuzzId = buzzId;
+  window.lastBuzzTime = Math.max(window.lastBuzzTime || 0, timestamp);
   playGameBuzzer(); // play locally immediately
+  bc.postMessage({ type: 'buzz', user: fbUser, kind: 'game', timestamp, id: buzzId, sender: myClientId });
   if (useFirebase && db) {
     db.ref(`buzz/${fbUser}`).set({
       kind: 'game',
-      timestamp: Date.now()
+      timestamp: timestamp,
+      id: buzzId,
+      sender: myClientId
     }).catch(e => console.error(e));
   } else {
     fetch(`${SERVER_URL}/buzz?user=${encodeURIComponent(currentUser)}`, {
@@ -3422,9 +3424,21 @@ function connectSSE(){
 
     db.ref(`buzz/${fbUser}`).on('value', snapshot => {
       const msg = snapshot.val();
+      if (!_buzzListenerReady) {
+        _buzzListenerReady = true;
+        if (msg) {
+          if (msg.id) _lastBuzzId = msg.id;
+          if (msg.timestamp) window.lastBuzzTime = Math.max(window.lastBuzzTime || 0, msg.timestamp);
+        }
+        return;
+      }
       if (!msg) return;
+      if (msg.sender === myClientId) return;
+      if (msg.id && msg.id === _lastBuzzId) return;
+      if (!msg.timestamp || Math.abs(serverNow() - msg.timestamp) > 4000) return;
       const sinceLocal = Date.now() - _lastLocalBuzz;
       if(sinceLocal > 1500 && msg.timestamp > (window.lastBuzzTime || 0)) {
+        _lastBuzzId = msg.id || '';
         window.lastBuzzTime = msg.timestamp;
         if(msg.kind === 'game') playGameBuzzer();
         else playShotBuzzer();
@@ -3573,7 +3587,9 @@ function syncCropInvertCheckboxes() {
 // Game clock:  Space = start/pause
 // Shot clock:  Enter = start/pause   R=reset 24   T=reset 14
 document.addEventListener('keydown', (e) => {
-  if(document.activeElement.tagName === 'INPUT') return; // don't fire while typing
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const active = document.activeElement;
+  if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable)) return; // don't fire while typing
   switch(e.key.toLowerCase()){
     // Home
     case 'q': addScore('home', 1);  break;
