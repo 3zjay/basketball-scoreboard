@@ -34,6 +34,7 @@
     { "source": "/camera", "destination": "/camera.html" },
     { "source": "/LOCAL_SETUP.txt", "destination": "/LOCAL_SETUP.md" },
     { "source": "/AI_SCOREBOARD_GUIDE.txt", "destination": "/AI_SCOREBOARD_GUIDE.md" },
-    { "source": "/README.txt", "destination": "/README.md" }
+    { "source": "/README.txt", "destination": "/OBS_SETUP_GUIDE.md" },
+    { "source": "/README.md", "destination": "/OBS_SETUP_GUIDE.md" }
   ]
 }
