@@ -2108,6 +2108,28 @@
       height: auto;
     }
 
+    .diagram-frame--workflow {
+      position: relative;
+      aspect-ratio: 16 / 9;
+    }
+
+    .diagram-frame--workflow .wf-diagram-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.28s ease;
+    }
+
+    .diagram-frame--workflow .wf-diagram-img.is-active {
+      opacity: 1;
+      pointer-events: auto;
+      z-index: 2;
+    }
+
     .steps-row {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -2375,8 +2397,10 @@
           </div>
         </div>
 
-        <figure class="diagram-frame">
-          <img src="/workflow-gameday-pro.jpg" alt="Hoop Culture Game-Day Scoreboard Workflow diagram showing Courtside Control tablet, 24s shot clock phone, and Bluetooth PA speaker syncing through Live Sync to Livestream Overlay, Arena Display TV, and 24s Shot Clock TV">
+        <figure class="diagram-frame diagram-frame--workflow">
+          <img id="wfImgCloud" data-wf-img="cloud" class="wf-diagram-img is-active" src="/workflow-cloud-vercel.jpg" alt="Hoop Culture Cloud Mode (Vercel + Firebase) diagram showing Courtside Control tablet, 24s shot clock phone, and Bluetooth PA speaker syncing through Global Cloud Sync to Livestream Overlay, Arena Display TV, and 24s Shot Clock TV">
+          <img id="wfImgLocal" data-wf-img="local" class="wf-diagram-img" src="/workflow-offline-local.jpg" alt="Hoop Culture Offline Gym Mode (Local Server) diagram showing Courtside Control devices connecting over local gym Wi-Fi to a Courtside Laptop running Local Server Active and portable hotspot router, driving OBS Overlay & Replays, HDMI Arena TV, and 24s Shot Clock TV with no internet needed">
+          <img id="wfImgOnrender" data-wf-img="onrender" class="wf-diagram-img" src="/workflow-backup-onrender.jpg" alt="Hoop Culture Backup Cloud Mode (OnRender) diagram showing Courtside Control devices connecting via Backup Cloud URL to a dedicated OnRender Server rack tower with standby failover shield, feeding Livestream Overlay, Arena Display TV, and 24s Shot Clock TV">
         </figure>
 
         <div class="steps-row">
@@ -3143,6 +3167,10 @@
 
         if (statusText) statusText.textContent = cfg.tag;
         if (modeDesc) modeDesc.textContent = cfg.desc;
+
+        document.querySelectorAll('[data-wf-img]').forEach(function (img) {
+          img.classList.toggle('is-active', img.getAttribute('data-wf-img') === activeKey);
+        });
 
         cfg.steps.forEach(function (step, idx) {
           var i = idx + 1;
