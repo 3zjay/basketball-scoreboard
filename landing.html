@@ -2130,6 +2130,65 @@
       z-index: 2;
     }
 
+    .eco-strip {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      margin-top: 22px;
+    }
+
+    .eco-card {
+      background: linear-gradient(160deg, #16100c 0%, var(--surface) 100%);
+      border: 1px solid var(--border2);
+      border-left: 3px solid var(--orange);
+      border-radius: 8px;
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .eco-card.is-gold {
+      border-left-color: var(--gold2);
+    }
+
+    .eco-card-eyebrow {
+      font-family: var(--font-cond);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--orange2);
+    }
+
+    .eco-card.is-gold .eco-card-eyebrow {
+      color: var(--gold2);
+    }
+
+    .eco-card-title {
+      font-family: var(--font-cond);
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: var(--white);
+      line-height: 1.1;
+    }
+
+    .eco-card-copy {
+      font-size: 14px;
+      line-height: 1.58;
+      color: var(--grey);
+      margin-bottom: 4px;
+    }
+
+    @media (max-width: 900px) {
+      .eco-strip {
+        grid-template-columns: 1fr;
+      }
+    }
+
     .steps-row {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -2539,7 +2598,7 @@
             </div>
             <h3 class="bento-title">5 Custom Camera Frames for Live Streams</h3>
             <p class="bento-copy">
-              Give commentators, post-game interviews, and sideline cameras a finished TV look with five transparent overlay frames ready to sit cleanly alongside any scoreboard graphic.
+              Give commentators, post-game interviews, and sideline cameras a finished TV look with five standalone transparent overlay frames — complete with custom nameplate text, mirror flip, and live style hotkeys to layer cleanly beside any scoreboard graphic.
             </p>
             <div class="bento-footer">
               <a href="/frontcam?gallery=1" class="route-chip" data-suite-link>5-Style Gallery</a>
@@ -2580,13 +2639,69 @@
             </div>
             <h3 class="bento-title">Works Online or Completely Offline</h3>
             <p class="bento-copy">
-              Open straight from the browser in seconds when you have internet, or host directly off one courtside laptop in gyms with zero signal — plus built-in instant replay triggers for OBS and Streamlabs.
+              Run instantly in the browser on cloud mode, keep a backup OnRender cloud host on standby, or launch directly off one courtside laptop in gyms with zero signal — complete with automatic local HTTPS for offline phone cameras and one-click Windows and macOS launchers.
             </p>
             <div class="bento-footer">
-              <span class="spec-chip spec-chip-green">Online + Offline</span>
+              <span class="spec-chip spec-chip-green">3-Mode Hosting</span>
               <a href="/launcher" class="route-chip" data-suite-link>/launcher</a>
-              <span class="spec-chip">Instant Replay Ready</span>
+              <span class="spec-chip">Offline Camera HTTPS</span>
             </div>
+          </article>
+
+          <article class="bento-card span-7">
+            <div class="bento-top">
+              <span class="icon-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2"></rect></svg>
+              </span>
+              <span class="bento-num">07</span>
+            </div>
+            <h3 class="bento-title">Auto-Highlight Replays &amp; Remote Gym Sharing</h3>
+            <p class="bento-copy">
+              Every time a team scores, your server can automatically trigger OBS Studio or Streamlabs Replay Buffer to save highlight clips hands-free. Running offline? Open a one-click secure public link from the local server so remote producers or viewers can connect without router setup.
+            </p>
+            <div class="bento-footer">
+              <span class="spec-chip spec-chip-gold">Auto-Clip Every Basket</span>
+              <span class="spec-chip">OBS &amp; Streamlabs</span>
+              <span class="spec-chip">1-Click Public Tunnel</span>
+            </div>
+          </article>
+
+          <article class="bento-card span-5">
+            <div class="bento-top">
+              <span class="icon-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
+              </span>
+              <span class="bento-num">08</span>
+            </div>
+            <h3 class="bento-title">Multi-Court Ready, Pro Hotkeys &amp; Installable App</h3>
+            <p class="bento-copy">
+              Run multiple courts at once with isolated Google sign-in rooms, full scorer's-table keyboard shortcuts, saved team logos and colors, Light &amp; Dark gym themes, and full-screen iPad or phone app installation with always-on screen protection.
+            </p>
+            <div class="bento-footer">
+              <span class="spec-chip spec-chip-green">iOS &amp; Android App</span>
+              <span class="spec-chip">Multi-Court Rooms</span>
+              <span class="spec-chip">Keyboard Hotkeys</span>
+            </div>
+          </article>
+        </div>
+
+        <div class="eco-strip">
+          <article class="eco-card">
+            <span class="eco-card-eyebrow">Offline Desktop Launchers</span>
+            <h3 class="eco-card-title">Windows &amp; macOS One-Click Setup</h3>
+            <p class="eco-card-copy">
+              Native desktop launchers start your local gym scoreboard server and automatic local HTTPS for phone cameras in seconds — no terminal commands needed courtside.
+            </p>
+            <button type="button" class="btn btn-secondary" data-doc-open="manual">View Local Setup Guide →</button>
+          </article>
+
+          <article class="eco-card is-gold">
+            <span class="eco-card-eyebrow">Hoop Culture Ecosystem</span>
+            <h3 class="eco-card-title">Pairs With EZLive Broadcast Studio</h3>
+            <p class="eco-card-copy">
+              Want to stream straight from an iPad without bringing an OBS laptop? Connect your scoreboard directly to Hoop Culture's EZLive courtside broadcast studio.
+            </p>
+            <a href="https://live.hoopculture.ca" class="btn btn-secondary" target="_blank" rel="noopener">Open live.hoopculture.ca ↗</a>
           </article>
         </div>
       </div>
@@ -2668,7 +2783,7 @@
               <span class="suite-cat">Controls</span>
             </div>
             <h3 class="suite-title">LAN Launcher</h3>
-            <p class="suite-desc">Local network dashboard with QR pairing links, IP addresses, tunnel status, and quick-launch shortcuts for courtside gear.</p>
+            <p class="suite-desc">Local network dashboard with LAN IP links, live server logs, one-click Cloudflare internet sharing, and quick-launch shortcuts for courtside gear.</p>
             <div class="suite-card-foot">
               <span class="route-chip">/launcher</span>
               <a href="/launcher" class="open-link" data-suite-link>Open ↗</a>
@@ -2843,7 +2958,7 @@
               <span class="suite-cat">Camera Frames</span>
             </div>
             <h3 class="suite-title">Fire &amp; Steel Frame</h3>
-            <p class="suite-desc">Style 1 transparent face-cam frame with sharp athletic bevels, orange fire-line accents, and corner scorebug sync.</p>
+            <p class="suite-desc">Style 1 standalone transparent face-cam frame with sharp athletic bevels and orange fire-line accents designed to sit cleanly alongside any scorebug.</p>
             <div class="suite-card-foot">
               <span class="route-chip">/cam1</span>
               <a href="/cam1" class="open-link" data-suite-link>Open ↗</a>
@@ -2858,7 +2973,7 @@
               <span class="suite-cat">Camera Frames</span>
             </div>
             <h3 class="suite-title">Stadium Pill Frame</h3>
-            <p class="suite-desc">Style 2 rounded broadcast frame paired with the stadium pill scorebug for commentary booths and post-game desks.</p>
+            <p class="suite-desc">Style 2 standalone rounded broadcast frame matching the Stadium Pill aesthetic for commentary booths and post-game desks.</p>
             <div class="suite-card-foot">
               <span class="route-chip">/cam2</span>
               <a href="/cam2" class="open-link" data-suite-link>Open ↗</a>
@@ -2922,7 +3037,7 @@
             <h2 class="section-title">Setup &amp; Field Guides</h2>
           </div>
           <p class="section-desc">
-            Five operator playbooks pulled directly from the repository Markdown sources — formatted cleanly with tables, checklists, and escaped code blocks inside the reader modal.
+            Step-by-step setup guides for scorekeepers, camera operators, and livestream producers — open and read any playbook right on this page.
           </p>
         </div>
 

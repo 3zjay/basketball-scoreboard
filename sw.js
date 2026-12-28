@@ -1,5 +1,5 @@
 // Service Worker — enables PWA install on Android & iOS
-const CACHE = 'scoreboard-v29';
+const CACHE = 'scoreboard-v30';
 const ASSETS = [
   '/control',
   '/shotclock',
