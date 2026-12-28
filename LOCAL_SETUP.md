@@ -1,110 +1,187 @@
-# 🏀 Running the Scoreboard Locally (Windows)
+# Running the Scoreboard Locally (Windows)
 
-Welcome to the **Hoop Culture Scoreboard**, a premium local web server and broadcast graphics system designed for the Hoop Culture Network. This system runs completely locally on a Windows PC—**no internet connection required** during games. 
+The **Hoop Culture Scoreboard Studio** local server runs a full basketball scoreboard, synchronized shot clock, Optical Bridge camera scanner, and OBS broadcast graphics suite on a Windows PC—with **zero internet required** during games.
 
-It provides real-time scoring, synchronized server-owned game and shot clocks, tablet-based remote controls, and professional stream graphics (lower-thirds and floating score bugs) for OBS Studio.
-
----
-
-## 🚀 Key Features
-
-* **Desktop Launcher GUI (`ScoreboardLauncher.ps1`)**: A beautiful, dark-mode desktop console app built on native Windows Forms.
-* **Integrated Mobile Hotspot Controls**: One-click native control of your PC's Mobile Hotspot using Windows tethering APIs—perfect for setting up a court-side private tablet network instantly.
-* **Authoritative Server Clocks**: The game clock and shot clock calculation are handled by the Node.js server to prevent clock drift between connected tablets, venue displays, and broadcast graphics.
-* **Live SSE Log Panel**: Real-time console logs from the scoreboard server are captured and rendered directly inside the desktop app.
-* **PWA & Mobile Ready**: Built-in Progressive Web App (PWA) configurations (`manifest.json` and service worker `sw.js`) so officials can install and control the scoreboard from iOS/Android tables as a fullscreen app.
-* **Dominant Color Extraction**: Uploading a PNG/JPEG logo for either team automatically extracts and applies the team's dominant brand color across all scoreboards and overlays in real time.
+For cloud deployments without a local server, use **https://scoreboard.hoopculture.ca** (or see [README.md](./README.md)).
 
 ---
 
-## 📦 Startup & Installation
+## Key Capabilities
 
-Before starting, ensure you have [Node.js (LTS Version)](https://nodejs.org) installed on your Windows PC. The project has **zero external package dependencies** (no `npm install` required).
+- **Desktop Launcher GUI (`ScoreboardLauncher.ps1`)**: Dark-mode Windows Forms console for starting the server, viewing live SSE logs, toggling Mobile Hotspot, and launching screens.
+- **Dual HTTP/HTTPS Local Server (`server.js`)**: Serves controls, venue displays, and OBS overlays over **HTTP `:3000`**, and automatically runs **HTTPS `:3001`** (with auto-generated self-signed `key.pem` / `cert.pem` via OpenSSL) for offline phone camera access on `/camera`.
+- **Cloudflare Quick Tunnel (`cloudflared`)**: Built-in optional remote tunnel support for wireless court-side tablet access without ngrok.
+- **Authoritative Server-Time Shot Clock**: Synchronizes the 24s shot clock across controllers, displays, and overlays using server timestamps (local Node.js server offline; Firebase `.info/serverTimeOffset` + `shotclock/<user>` in cloud mode) with a `100ms` local countdown, zero full-state overwrites, Screen Wake Lock, and `visibilitychange` catch-up.
+- **Low-Latency Web Audio Buzzer & Bluetooth Sync**: Uses a pre-decoded `/buzzer.mp3` PCM horn (38ms leading silence trimmed), an inaudible `20 Hz` `-94 dB` Bluetooth speaker Keep-Alive tone, configurable **BT Audio Lead** (`0–500ms`), and hardened dedup/staleness checks to prevent phantom buzzers on load, tap, clock skew, or `game = 0`.
+- **Optical Bridge Camera Scanner (`/camera`)**: Streams live pixel-cropped digits with native alpha transparency, per-crop Black/White Invert, multi-cam roles, remote `1280×720` alignment from `/control`, and 8+ hour Marathon Saver Mode. See [AI_SCOREBOARD_GUIDE.md](./AI_SCOREBOARD_GUIDE.md).
+- **Replay Buffer Auto-Save**: Triggers instant replay saves on score increases via **OBS Studio WebSocket v5** (port `4455`) and **Streamlabs Desktop** (port `59650`).
+- **PWA & Dominant Color Extraction**: Installable operator apps via `manifest.json` and `manifest-shotclock.json` (`sw.js`), plus automatic team primary color extraction from uploaded PNG/JPEG logos.
 
-### Option 1 — Scoreboard Desktop App (Recommended)
-Launch the fully-featured desktop console GUI:
-1. Right-click **`ScoreboardLauncher.ps1`** and choose **Run with PowerShell**.
-2. Click the green **`START SERVER`** button.
-3. Your server log will stream in real-time, and you can instantly launch any display page with the labeled buttons!
+---
 
-### Option 2 — Console Startup Scripts
-If you prefer standard console windows:
-* **PowerShell Console**: Right-click **`start.ps1`** and select **Run with PowerShell**.
-* **Standard Batch**: Double-click **`start.bat`**.
+## Requirements & Installation
+
+1. Install [Node.js (LTS)](https://nodejs.org) on your Windows PC.
+2. From the repository folder, install dependencies:
+   ```bash
+   npm install
+   ```
+   Runtime dependencies used by `server.js`:
+   - `ws` — WebSocket client for OBS Studio (v5) and Streamlabs replay triggers
+   - `cloudflared` — Cloudflare Quick Tunnel for remote tablet access (replaces legacy ngrok)
+   *(Optional)* Install **OpenSSL** if you want `server.js` to auto-generate self-signed certificates (`key.pem` and `cert.pem`) for HTTPS `:3001` offline phone camera scanning.
+
+---
+
+## Starting the Server
+
+### Option 1 — Desktop Launcher GUI (Recommended)
+1. Right-click **`ScoreboardLauncher.ps1`** and select **Run with PowerShell**.
+2. Click **`START SERVER`**.
+3. Monitor live logs in the console panel and click any button to open operator consoles, venue displays, or OBS overlays.
+
+### Option 2 — Console Scripts / CLI
+- **PowerShell**: Right-click **`start.ps1`** → **Run with PowerShell**
+- **Batch**: Double-click **`start.bat`** (or **`START SCOREBOARD.bat`**)
+- **Terminal**:
+  ```bash
+  node server.js
+  ```
+  Expected output:
+  - `Scoreboard HTTP server running on http://0.0.0.0:3000`
+  - `Secure HTTPS server (for phone camera) running on https://0.0.0.0:3001` *(when SSL certs are present)*
 
 > [!TIP]
-> All startup scripts are fully portable! They use dynamic path resolutions (`$PSScriptRoot` and `%~dp0`) so you can run them from any folder where your project is stored without needing to modify path variables.
+> All startup scripts resolve paths dynamically (`$PSScriptRoot` / `%~dp0`), so the folder is portable across drives and machines.
 
 ---
 
-## 📶 Offline Mode & Tablet Setup
+## Offline Network & Tablet Setup
 
-This system is built to run entirely offline on a dedicated local network. Your tablet operator must be connected to the **same network** as the laptop.
+Connect operator tablets, shot clock phones, and camera phones to the same local network as the host laptop.
 
-1. **Turn on Mobile Hotspot**: Click **`ENABLE HOTSPOT`** directly inside the **Scoreboard Launcher GUI** (or toggle it in Windows Network Settings).
-2. **Connect Tablet**: Connect your iPad or tablet to the laptop's Wi-Fi hotspot network.
-3. **Open Operator URL**: Look at the **Network Addresses** panel in the Launcher—it will print your local network URL (e.g. `http://192.168.137.1:3000`). Enter this address in your tablet browser.
-4. **Install App (Optional)**: In Safari on iOS, tap **Share** (□↑) and select **Add to Home Screen** to install the scoreboard as a fullscreen app.
+1. **Enable Mobile Hotspot**: Click **`ENABLE HOTSPOT`** in `ScoreboardLauncher.ps1` (or enable Windows Mobile Hotspot in Settings).
+2. **Connect Devices**: Join your iPad, Android tablet, or phone to the laptop hotspot or dedicated gym router.
+3. **Open the Control Board**: Use the host IP shown in the Launcher (for example, `http://192.168.137.1:3000`):
+   - **Main Control Board**: `http://<HOST_IP>:3000/control?user=court_1`
+   - **LAN Launcher**: `http://<HOST_IP>:3000/launcher`
+   - **Shot Clock Controller**: `http://<HOST_IP>:3000/shotclock?user=court_1`
+   - **Optical Bridge Camera Scanner (HTTPS required on mobile)**: `https://<HOST_IP>:3001/camera?user=court_1`
+     Accept the self-signed certificate warning once on the phone browser to grant camera access offline.
+4. **Install as a PWA (Optional)**:
+   - On iOS Safari, tap **Share** → **Add to Home Screen**.
+   - `/shotclock` uses `manifest-shotclock.json` for a dedicated fullscreen Shot Clock icon and keeps the screen awake via the Screen Wake Lock API.
 
 ---
 
-## 📺 Screens & Links
+## Screens & Routes
 
-| Page | URL Path | Recommended Device / Usage |
+Use `?user=<session>` on every route to isolate concurrent courts (default: `default`). Replace `http://localhost:3000` with `https://scoreboard.hoopculture.ca` when running in cloud mode.
+
+### Portal & Controls
+
+| Screen | Route | Recommended Device / Usage |
 | :--- | :--- | :--- |
-| **Scoreboard Control** | `/` or `/control` | Laptop or Tablet Operator Console |
-| **Venue Display** | `/display` | Secondary Monitor / Gym Projector (Primary Theme) |
-| **Venue Display 2** | `/display2` | Secondary Monitor / Gym Projector (Alternate Theme) |
-| **Shot Clock Display** | `/shotclock-display` | Primary court-side Shot Clock display monitor |
-| **Shot Clock Control** | `/shotclock` | Dedicated tablet or phone for the shot clock operator |
-| **OBS Fullscreen** | `/fullscreen` | Full-screen broadcast scoreboard graphic (or OBS Overlay) |
-| **NBA Scorebug** | `/nbaoverlay` | ESPN/NBA floating scoreboard bug (Bottom-right) |
-| **NBA Scorebug 2** | `/nbaoverlay2` | Alternate ESPN/NBA style floating scoreboard bug |
+| **Landing Hub** | `/` *(or `/landing`)* | Public entry page, navigation hub, and session launcher |
+| **Scoreboard Control Board** | `/control` | Primary laptop/tablet operator console (scores, clocks, fouls, logos, Remote Aligner, BT Sync toggle) |
+| **LAN Launcher** | `/launcher` | Local network links, QR codes, and multi-screen launcher |
+| **Shot Clock Controller** | `/shotclock` | Dedicated phone/tablet (`manifest-shotclock.json`); includes Period selector (`1ST`–`4TH`, `OT`, `2OT`, Next Period), BT Keep-Alive toggle, and BT Audio Lead slider (`0–500ms`) |
+| **Optical Bridge Scanner** | `/camera` | Phone camera streaming cropped digits (use `https://<HOST_IP>:3001/camera` locally) |
+| **Admin Panel** | `/admin` | Operator whitelist management (cloud mode; super-admin access) |
+| **Login** | `/login` | Google Sign-In screen for cloud operator sessions |
+
+### Venue Displays
+
+| Screen | Route | Recommended Device / Usage |
+| :--- | :--- | :--- |
+| **Venue Display 1** | `/display` | Secondary monitor or gym projector (primary theme) |
+| **Venue Display 2** | `/display2` | Secondary monitor or gym projector (alternate theme) |
+| **Shot Clock Display** | `/shotclock-display` | Court-side shot clock monitor; includes BT Audio Lead pill (`0–500ms`) and Web Audio horn |
+
+### Broadcast Scorebug Overlays (OBS Browser Sources)
+
+| Overlay | Route | Notes |
+| :--- | :--- | :--- |
+| **Stadium Pill Bug** | `/scripps` | Cloud aliases on Vercel: `/scripps-overlay`, `/overlay3`, `/pill` |
+| **NBC NBA Network Bug** | `/nbc` | Network-style lower broadcast bug |
+| **NBA Bar V2** | `/nbaoverlay2` | Updated floating scoreboard bar |
+| **NBA Bar V1** | `/nbaoverlay` | Classic floating scoreboard bar |
+| **Minimal Fullscreen Bar** | `/fullscreen` *(or `/overlay`)* | Fullscreen graphic / bottom broadcast bar |
+
+### Standalone Transparent Camera Frames
+
+| Camera Frame | Route | Style |
+| :--- | :--- | :--- |
+| **Camera Frame 1** | `/cam1` | Fire & Steel Arena Pro |
+| **Camera Frame 2** | `/cam2` | Stadium Pill Chrome & Gold (matches `/scripps`) |
+| **Camera Frame 3** | `/cam3` | Network Gold & Crimson |
+| **Camera Frame 4** | `/cam4` | Hardwood Street & Ember |
+| **Camera Frame 5** | `/cam5` | Minimalist Pro Viewfinder |
+| **5-Style Gallery** | `/frontcam?gallery=1` | Side-by-side preview of all 5 transparent frames (alias `/front-cam`) |
+
+Useful camera frame query parameters: `?aspect=16:9|4:3|1:1|9:16`, `?fit=full`, `?pos=br|bl|tr|tl`, `?top=`, `?bottom=`, `?sub=`, `?mirror=1`, `?labels=0`, `?preview=1`, `?webcam=1`. Press `1–5` (style), `G` (gallery), `F` (fit full), or `H` (toggle HUD).
 
 ---
 
-## 📺 OBS Studio Integration
+## Shot Clock, Web Audio Buzzer & Bluetooth PA Sync
 
-To use the live scoreboard graphics on your stream:
-1. In OBS under **Sources**, click **`+`** and choose **`Browser`**.
-2. Set the **URL** to your local scoreboard link (e.g., `http://localhost:3000/fullscreen` or `http://localhost:3000/nbaoverlay`).
-3. Set the **Width** to `1920` and **Height** to `1080` (or matching your canvas resolution).
-4. Click **OK**.
+When routing game or shot clock buzzer audio through a Bluetooth PA speaker, standard Bluetooth codecs introduce buffering delay and idle sleep clipping.
+
+1. **Activate Audio Once**: Tap the screen on `/shotclock`, `/shotclock-display`, or `/control` after loading to unlock the Web Audio context and pre-decode `/buzzer.mp3` PCM (38ms leading silence trimmed).
+2. **BT Keep-Alive (`20 Hz`, `-94 dB`)**: Enabled by default on `/shotclock` (toggleable via **BT Keep-Alive**). Keeps Bluetooth PA speakers awake so the start of the horn is never clipped after quiet possessions.
+3. **BT Audio Lead (`0–500ms`)**: Pre-fires the shot clock horn early to compensate for wireless latency:
+   - Slider (`0–500ms`, `25ms` steps) on **`/shotclock`**
+   - Clickable pill on **`/shotclock-display`**
+   - Toggle button on **`/control`**
+   - URL parameter on any of those routes: **`?btlead=200`** (for example, `http://localhost:3000/shotclock-display?btlead=200`)
+4. **Hardened Buzz Logic**: Timestamp-based deduplication and staleness checks prevent phantom horns on page load, manual taps, device clock skew, or when the game clock is already at `0`.
+
+---
+
+## OBS Studio Integration
+
+1. Under **Sources**, click **`+`** → **Browser**.
+2. Enter the local URL (e.g., `http://localhost:3000/scripps?user=court_1` or `http://localhost:3000/cam2?aspect=9:16&pos=br`).
+3. Set **Width** to `1920` and **Height** to `1080` (matching your canvas resolution).
+4. Leave Custom CSS empty; all overlays and camera frames render with native transparent backgrounds.
 
 > [!IMPORTANT]
-> **Recommended Hardware Encoder Settings**: 
-> Go to **OBS Settings → Output** and set the **Video Encoder** to **`Intel QSV H.264`** (Quick Sync Video). This offloads video encoding to your Intel GPU, keeping your CPU load extremely low so the Node.js server and OBS can comfortably run side-by-side.
+> **Recommended Hardware Encoder**: In **OBS Settings → Output**, set **Video Encoder** to **`Intel QSV H.264`** (or Apple Silicon hardware H.264 on Mac) to keep CPU usage low alongside Node.js.
+
+### Local Replay Buffer Auto-Save (Optional)
+- **OBS Studio (WebSocket v5)**: Enable WebSocket server on port `4455`, set `OBS_PORT` / `OBS_PASSWORD` environment variables if password-protected, and start the OBS Replay Buffer.
+- **Streamlabs Desktop**: Set `STREAMLABS_TOKEN` environment variable (or update `server.js`) and start the Streamlabs Replay Buffer.
 
 ---
 
-## ⌨️ Operator Keyboard Shortcuts
+## Operator Keyboard Shortcuts
 
-For fast, mouse-free tabletop operations, you can use the following keyboard keys (deactivated when typing inside text boxes):
+Active on `/control` whenever focus is outside text inputs:
 
-| Key | Left Side (Home) | Right Side (Away) |
+| Key | Home (Left) | Away (Right) |
 | :--- | :--- | :--- |
 | **Score +1** | <kbd>Q</kbd> | <kbd>U</kbd> |
 | **Score +2** | <kbd>W</kbd> | <kbd>I</kbd> |
 | **Score +3** | <kbd>E</kbd> | <kbd>O</kbd> |
 | **Score -1** | <kbd>A</kbd> | <kbd>J</kbd> |
 | **Score -2** | <kbd>S</kbd> | <kbd>K</kbd> |
-| **Buzzer** | <kbd>B</kbd> *(Manual Trigger)* | — |
+| **Manual Buzzer** | <kbd>B</kbd> | — |
 
-| Clock Controls | Action |
+| Key | Clock Action |
 | :--- | :--- |
 | <kbd>Spacebar</kbd> | Start / Pause Game Clock |
 | <kbd>Enter</kbd> | Start / Pause Shot Clock |
-| <kbd>R</kbd> | Reset Shot Clock to **24** Seconds |
-| <kbd>T</kbd> | Reset Shot Clock to **14** Seconds |
+| <kbd>R</kbd> | Reset Shot Clock to **24** seconds |
+| <kbd>T</kbd> | Reset Shot Clock to **14** seconds |
 
 ---
 
-## 🛠️ Troubleshooting & Tips
+## Troubleshooting
 
-* **Delay in Buzzer Sound**: The local version minimizes browser audio latency. For the absolute lowest audio lag, ensure the operator and OBS laptops are connected directly or run on the same device.
-* **Firewall Blocks Connection**: The first time you start the server on a network, Windows might ask for Firewall permissions. Click **Allow Access** for private networks so your tablets can connect.
-* **Prevent Laptop Sleeping**: Go to **Windows Control Panel → Power Options → Choose what closing the lid does** and select **Do nothing** when plugged in. This ensures your server stays running even if you close the laptop lid on the table.
-
----
-
-*Built with passion for the Hoop Culture Network — Greater Toronto Area 🏀*
+- **Phone camera blocked on `/camera` locally**: Mobile browsers require HTTPS for `getUserMedia`. Use `https://<HOST_IP>:3001/camera` instead of `:3000`. If port `3001` is not listening, install OpenSSL or generate `key.pem` and `cert.pem` in the repo root and restart `node server.js`:
+  ```bash
+  openssl req -nodes -new -x509 -keyout key.pem -out cert.pem -days 365 -subj "/CN=localhost"
+  ```
+- **Tablets cannot connect**: Allow Node.js through Windows Firewall on **Private** networks when prompted.
+- **Cloudflare Quick Tunnel instead of LAN IP**: Launch the tunnel from the server UI/launcher (`cloudflared`) when Wi-Fi client isolation blocks peer-to-peer LAN traffic.
+- **Laptop sleeps mid-game**: Set **Control Panel → Power Options → Choose what closing the lid does** to **Do nothing** while plugged in.

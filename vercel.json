@@ -6,8 +6,10 @@
   "rewrites": [
     { "source": "/", "destination": "/landing.html" },
     { "source": "/landing", "destination": "/landing.html" },
+    { "source": "/launcher", "destination": "/launcher.html" },
     { "source": "/login", "destination": "/login.html" },
     { "source": "/admin", "destination": "/admin.html" },
+    { "source": "/clear-logos", "destination": "/clear-logos.html" },
     { "source": "/control", "destination": "/basketball-scoreboard.html" },
     { "source": "/display", "destination": "/scoreboard-display.html" },
     { "source": "/display2", "destination": "/scoreboard-display2.html" },
@@ -29,6 +31,9 @@
     { "source": "/cam3", "destination": "/basketball-frontcam.html?style=3" },
     { "source": "/cam4", "destination": "/basketball-frontcam.html?style=4" },
     { "source": "/cam5", "destination": "/basketball-frontcam.html?style=5" },
-    { "source": "/camera", "destination": "/camera.html" }
+    { "source": "/camera", "destination": "/camera.html" },
+    { "source": "/LOCAL_SETUP.txt", "destination": "/LOCAL_SETUP.md" },
+    { "source": "/AI_SCOREBOARD_GUIDE.txt", "destination": "/AI_SCOREBOARD_GUIDE.md" },
+    { "source": "/README.txt", "destination": "/README.md" }
   ]
 }

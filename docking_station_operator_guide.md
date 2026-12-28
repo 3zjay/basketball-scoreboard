@@ -1,6 +1,6 @@
-# 🏀 Stadium Scoreboard Setup Guide: Dual-Monitor & Docking Station
+# Stadium Scoreboard Setup Guide: Dual-Monitor & Docking Station
 
-This guide walks you through setting up the HoopCulture Scoreboard using a **USB-C Docking Station** to control two separate display monitors (Venue Display + Shot Clock), while streaming the match via **OBS Studio** on your MacBook and controlling everything from a **Tablet** on the court.
+This guide covers setting up the **Hoop Culture Scoreboard Studio** with a **USB-C Docking Station** driving two venue displays (Venue Scoreboard + Shot Clock), an **OBS Studio** broadcast stream, wireless tablet/phone controls, and optional **Optical Bridge** camera sync.
 
 ---
 
@@ -12,40 +12,65 @@ This guide walks you through setting up the HoopCulture Scoreboard using a **USB
 
 ## 2. Hardware Connections
 
-Follow these steps to connect your hardware before turning on the software:
-
-1. **Connect the Docking Station:** Plug the main **USB-C Cable** from the **Docking Station** into your MacBook.
-2. **Connect Monitor 1 (Venue Scoreboard):** Plug an HDMI cable from the **Docking Station** into the main **Venue Scoreboard Display**.
-3. **Connect Monitor 2 (Player Shot Clock):** Plug a second HDMI/DisplayPort cable from the **Docking Station** into the **Player Shot Clock Screen**.
-4. **Connect Internet:** Ensure the Docking Station has an Ethernet connection, or the MacBook is connected to the gym's Wi-Fi network.
+1. **Docking Station**: Connect the main **USB-C cable** from the docking station to your laptop.
+2. **Monitor 1 (Venue Scoreboard)**: Connect HDMI from the docking station to the primary spectator scoreboard screen or projector.
+3. **Monitor 2 (Player Shot Clock)**: Connect a second HDMI/DisplayPort cable from the docking station to the court-side shot clock monitor.
+4. **Capture Card (Optional)**: Plug your HDMI-to-USB camera capture card into the docking station for OBS live video.
+5. **Network**: Connect via Ethernet (recommended) or gym Wi-Fi. For zero-internet gyms, use your laptop Mobile Hotspot.
 
 ---
 
-## 3. Step-by-Step Software Configuration
+## 3. Software Configuration
 
-### Step 1: Arrange your macOS Displays
-For this setup to work, your MacBook must treat the external screens as separate displays:
-1. On your Mac, go to **System Settings > Displays**.
-2. Click **Arrange...** and ensure the two external monitors are configured as **Extended Displays** (not mirrored).
-3. Position them side-by-side or stacked according to how they are physically placed in the gym.
+### Step 1: Extend Displays (Do Not Mirror)
+- **macOS**: **System Settings → Displays → Arrange...** — configure both external monitors as **Extended Displays**.
+- **Windows**: **Settings → System → Display** — set multiple displays to **Extend these displays**.
 
-### Step 2: Open and Position the Scoreboard Windows
-1. Double-click the orange **`HoopCulture Scoreboard`** app icon on your Mac to boot the server.
-2. The launcher dashboard will open in your browser. Open the following overlays:
-   * **Venue Scoreboard Overlay:** Open [http://localhost:3000/fullscreen](http://localhost:3000/fullscreen). Drag this window to **Monitor 1** and make it fullscreen (`Ctrl + Cmd + F`).
-   * **Shot Clock Overlay:** Open [http://localhost:3000/shotclock-display](http://localhost:3000/shotclock-display). Drag this window to **Monitor 2** and make it fullscreen (`Ctrl + Cmd + F`).
+### Step 2: Start Local Server (or Use Cloud Mode)
+- **Cloud Mode**: Skip local server setup and use **`https://scoreboard.hoopculture.ca`** (append `?user=<session>` to every URL).
+- **Local Server Mode**: Run **`ScoreboardLauncher.ps1`** (Windows), **`start.bat`**, or `node server.js`:
+  - **HTTP `:3000`** serves controls, venue displays, and OBS overlays.
+  - **HTTPS `:3001`** serves `/camera` securely with auto-generated self-signed SSL certs for offline mobile camera access.
 
-### Step 3: Configure OBS Studio (For streaming to YouTube/Twitch)
-1. Launch **OBS Studio** on your MacBook screen.
-2. Add a new **Browser Source** in OBS:
-   * Set the URL to your local scoreboard overlay or bug (e.g., [http://localhost:3000/nbaoverlay](http://localhost:3000/nbaoverlay) for the ESPN-style score bug).
-   * Set the width to `1920` and height to `1080` (or matching your stream canvas).
-3. Connect your video capture device (HDMI camera capture card) to your Docking Station.
-4. Position your camera source underneath the scoreboard overlay, and click **Start Streaming** in OBS!
+### Step 3: Open and Position Venue Displays
+Drag each window to its assigned monitor and enter fullscreen (`Ctrl + Cmd + F` on macOS, `F11` on Windows). Replace `http://localhost:3000` with `https://scoreboard.hoopculture.ca` when operating in cloud mode.
 
-### Step 4: Share and Control from the Tablet
-1. On the MacBook launcher dashboard, scroll to **Internet Sharing (ngrok)**, enter your authtoken/custom domain, and click **Start Tunnel**.
-2. Grab your **Galaxy Tab S4** (or iPad) and open the browser.
-3. Enter your ngrok link:
-   * **`https://[your-static-domain].ngrok-free.dev/?user=default`**
-4. You can now walk around the court and update the scores, start/stop the period clock, and manage the shot clock instantly from the tablet!
+| Monitor | URL | Notes |
+| :--- | :--- | :--- |
+| **Monitor 1 (Venue Scoreboard)** | `http://localhost:3000/display` *(or `/display2`)* | Primary or alternate gym scoreboard layout |
+| **Monitor 2 (Shot Clock)** | `http://localhost:3000/shotclock-display` | Authoritative server-time shot clock with clickable **BT Audio Lead** pill (`0–500ms`) |
+
+### Step 4: Configure OBS Studio Overlays
+1. Launch **OBS Studio** on your laptop display and add your camera capture source.
+2. Add a **Browser Source** (`1920×1080`) above the camera layer using any scorebug route:
+   - **`/scripps`** — Stadium Pill Chrome & Gold *(Vercel aliases: `/scripps-overlay`, `/overlay3`, `/pill`)*
+   - **`/nbc`** — NBC NBA Network Bug
+   - **`/nbaoverlay2`** — NBA Bar V2
+   - **`/nbaoverlay`** — NBA Bar V1
+   - **`/fullscreen`** — Minimal Fullscreen Bar
+3. *(Optional)* Add a standalone transparent front-cam frame above your talent/commentary camera: **`/cam1`–`/cam5`** (preview all 5 at **`/frontcam?gallery=1`**). Add `?aspect=9:16` for vertical cams or `?fit=full` to fill the OBS source bounds.
+4. Confirm OBS Replay Buffer is started if using automatic score-triggered replay saves (WebSocket v5, port `4455`).
+
+### Step 5: Connect Court-Side Tablets & Shot Clock Phone
+- **Direct Cloud Session (Recommended on Wi-Fi/LTE)**:
+  - Main Control Board: **`https://scoreboard.hoopculture.ca/control?user=court_1`**
+  - Shot Clock Operator: **`https://scoreboard.hoopculture.ca/shotclock?user=court_1`**
+- **Offline Local Mode**:
+  - Same LAN/Hotspot: **`http://<HOST_IP>:3000/control?user=court_1`** and **`/shotclock?user=court_1`**
+  - Remote Access (replaces legacy ngrok): Start **Cloudflare Quick Tunnel (`cloudflared`)** and open the provided `https://*.trycloudflare.com/control?user=court_1` URL.
+
+### Step 6: Bluetooth PA Speaker Sync (Keep-Alive & Lead Offset)
+For instant, unclipped horn playback on Bluetooth PA speakers:
+1. Tap the display/controller once after page load to arm the pre-decoded Web Audio `/buzzer.mp3` PCM horn (38ms leading silence trimmed).
+2. Keep **BT Keep-Alive (`20 Hz`, `-94 dB`)** toggled **ON** in `/shotclock` so wireless speakers stay awake during silent play.
+3. If the speaker lags visually behind `0.0`, configure **BT Audio Lead** (`0–500ms`):
+   - Slider on **`/shotclock`**
+   - Clickable pill on **`/shotclock-display`**
+   - Toggle on **`/control`**
+   - Query parameter shortcut: **`?btlead=200`** (e.g., `http://localhost:3000/shotclock-display?btlead=200`)
+
+### Step 7: Optional Physical Scoreboard Sync (Optical Bridge)
+To stream real LED digits from a physical gym scoreboard into your overlays with native alpha transparency (no Tesseract OCR required):
+1. Mount a smartphone facing the scoreboard and open **`https://scoreboard.hoopculture.ca/camera?user=court_1`** (cloud) or **`https://<HOST_IP>:3001/camera?user=court_1`** (offline HTTPS).
+2. Assign a Multi-Cam Role (**All-in-One**, **Cam 1 Main Board**, or **Cam 2 Dedicated Shot Clock**).
+3. Align crops remotely at `1280×720` from **`/control`** (adjust **Invert Black/White** per crop if needed) and turn on **Saver Mode** for 8+ hour tournament days. See [AI_SCOREBOARD_GUIDE.md](./AI_SCOREBOARD_GUIDE.md).

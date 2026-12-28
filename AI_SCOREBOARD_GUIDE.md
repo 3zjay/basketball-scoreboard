@@ -1,74 +1,101 @@
-# 🏀 Hoop Culture AI Scoreboard Sync Guide
+# Hoop Culture Optical Bridge Scanner Guide
 
-Welcome to the **AI Scoreboard Sync** feature guide. This document explains how to set up a camera (smartphone or webcam) to automatically read a physical gymnasium scoreboard using OCR (Optical Character Recognition) and sync the values in real time with your Hoop Culture digital overlays and displays.
+The **Optical Bridge** (`/camera`) captures live pixel-cropped feeds of a physical gymnasium scoreboard directly from a smartphone browser and streams them into your Hoop Culture broadcast overlays with **100% native alpha transparency**—replacing legacy Tesseract OCR digit guessing.
 
----
-
-## 📷 Supported Camera Feeds
-
-You do not need specialized CCTV or security cameras. The system is designed to consume simple, easily accessible feeds:
-
-1. **Smartphone Camera (Recommended for Cloud):** 
-   - Position your iPhone or Android phone on a tripod facing the gym scoreboard.
-   - Use a free app to stream the video over Wi-Fi/LTE (e.g. *Larix Broadcaster* or *IP Webcam*) or turn it into a wireless webcam (e.g. *Iriun Webcam* or *DroidCam*).
-2. **USB Webcam / Camcorder:**
-   - Plug any standard webcam or professional camcorder (via an HDMI-to-USB capture card) directly into the venue laptop.
+Because overlays render the actual physical LED segments rather than guessed text, there are zero misread digits, zero flicker artifacts, and zero software installations required on the scanning phone.
 
 ---
 
-## 💻 Step-by-Step Setup Guide
+## How Optical Bridge Works
 
-We recommend using the free, open-source computer vision software **ScoreSight** to process the camera feed and extract the scoreboard digits.
+1. A smartphone mounted on a tripod faces the physical gym scoreboard and opens **`/camera`**.
+2. The browser captures clean rectangular crops for each enabled region (game clock, home score, away score, period, and optionally shot clock).
+3. Background pixels are keyed out cleanly with **native alpha transparency** and optional **per-crop Black/White Invert** so LED digits float sharply inside broadcast overlays.
+4. Cropped frames stream in real time (~12.5 FPS):
+   - **Cloud Mode (Firebase RTDB)**: `https://scoreboard.hoopculture.ca/camera?user=<session>`
+   - **Offline Local Mode (HTTPS `:3001`)**: `https://<HOST_IP>:3001/camera?user=<session>`
 
-### Step 1: Install & Set Up ScoreSight
-1. Download ScoreSight for Windows, Mac, or Linux from the [ScoreSight GitHub Releases](https://github.com/royshil/scoresight).
-2. Open ScoreSight and select your camera source (USB Webcam, Virtual Phone Webcam, or RTSP stream URL).
-3. Draw crop boxes around the physical scoreboard's digits and name them exactly:
-   - `clock` (the game clock digits)
-   - `homeScore` (home team score)
-   - `awayScore` (away/guest team score)
-   - `period` (the period or quarter digit)
-   - `shotClock` (optional, if shot clock is visible in feed)
-
-### Step 2: Configure the API/Webhook Output
-Navigate to the **API** tab in the bottom-left corner of ScoreSight and check **"Send out API requests to external services"**:
-
-* **Encoding Format:** Select `JSON (Full)`
-* **HTTP Method:** Select `POST`
-* **URL:** Choose the URL matching your deployment:
-  - **Offline Local Mode:** `http://localhost:3000/api/ocr?user=your_session`
-  - **Vercel + Firebase Mode:** Use the Firebase REST URL: `https://hoop-culture-scoreboard-default-rtdb.firebaseio.com/ocr/your_session.json` *(using HTTP method `PUT`)*
-  - **OnRender Cloud Mode:** `https://your-scoreboard-app.onrender.com/api/ocr?user=your_session`
-
-### Step 3: Enable the Sync on the Scoreboard Control Panel
-1. Open the **Scoreboard Control Panel** page.
-2. In the header menu next to the clock controls, toggle **AI Sync** to **ON**.
-3. The scoreboard will instantly connect to the camera feed. The digits on the operator's control panel will update dynamically to match the gym's physical scoreboard.
+> [!IMPORTANT]
+> Mobile browsers require a secure **HTTPS** context to access the rear camera. In offline local mode, `server.js` automatically generates self-signed SSL certificates (`key.pem` and `cert.pem`, when OpenSSL is available) and serves HTTPS on **port `3001`** specifically for `/camera`. Accept the certificate warning once on the phone browser to unlock the camera.
 
 ---
 
-## 📱 Alternative Setup — 100% Mobile Browser Scanner (No Laptop Required!)
+## Multi-Cam Roles
 
-If you want to run the scoreboard OCR directly on your phone's browser without using a laptop or installing third-party apps:
-1. Open **Chrome** or **Safari** on your scanning phone and go to:
-   `https://basketball-scoreboard-taupe-five.vercel.app/camera?user=your_session`
-2. Grant camera permissions. The page will load your phone's rear camera feed and initialize Tesseract OCR.
-3. Align your phone towards the physical scoreboard and **drag/resize the crop boxes** (`CLOCK`, `HOME`, `AWAY`, `QTR`) on your screen to match the digits.
-4. Input your session name at the bottom and click **"Save Session"**.
-5. Click **"Start Sync"**. Your phone will run OCR locally inside its browser and stream the scoreboard state directly to your Vercel site and Firebase database!
+Assign each scanning phone a role depending on your gym layout:
 
----
+| Role | What It Captures | Best Used For |
+| :--- | :--- | :--- |
+| **All-in-One** | Game clock, home score, away score, period, and shot clock (when visible) | Small gyms where one tripod sees the main board and shot clock together |
+| **Cam 1 — Main Board** | Game clock, home score, away score, period, plus optional shot clock crop | Standard setups pairing a main board phone with either a digital shot clock or a second camera |
+| **Cam 2 — Dedicated Shot Clock** | Shot clock crop only | Gyms where the shot clock is mounted above the backboard out of view of the main board |
 
-## ⚡ Sync Latency & Redundancy
-
-* **Offline Local Mode:** Under **0.25 seconds** (virtually instantaneous).
-* **Cloud Modes (Firebase / Render):** Under **0.7 seconds** over standard mobile internet.
-* **Manual Override Redundancy:** If the camera feed gets blocked or misreads a digit, the operator can flip the **AI Sync** toggle **OFF** at any time to instantly resume manual scoreboard control.
+Select the device role directly inside `/camera` before saving and starting the stream.
 
 ---
 
-## 🛠️ Troubleshooting & Tips
+## Quick Setup (Phone + Control Board)
 
-* **Warping/Perspective Correction:** If the camera is at an angle, use ScoreSight's perspective tool to drag the corners of the crop box to align flat with the scoreboard.
-* **Binarization:** Use ScoreSight's binarize slider to make the digits look solid white against a solid black background. If the background is too bright, increase the threshold.
-* **Digit Flickering:** Enable smoothing/filtering inside ScoreSight or configure the validation buffer to discard impossible readings (e.g. scores going down).
+### Step 1 — Launch `/camera` on the Tripod Phone
+1. Mount the smartphone steadily on a tripod aimed squarely at the physical scoreboard.
+2. Open the Optical Bridge URL:
+   - **Cloud**: `https://scoreboard.hoopculture.ca/camera?user=<session>`
+   - **Local Offline**: `https://<HOST_IP>:3001/camera?user=<session>`
+3. Grant camera permission and select the **Multi-Cam Role** (`All-in-One`, `Cam 1 Main Board`, or `Cam 2 Dedicated Shot Clock`).
+
+### Step 2 — Align Crops (On-Phone or Remote `1280×720`)
+You can align crop boxes either directly on the tripod phone or remotely from the scorer's table:
+
+- **On-Phone**: Drag and resize each crop box around the physical LED digits, then toggle **Invert Black/White** per crop if a board uses dark-on-light or unusually bright backgrounds.
+- **Remote Alignment from `/control` (`1280×720`)**:
+  1. Open `/control?user=<session>` on the operator laptop or tablet.
+  2. Open **Optical Scanner Remote Alignment** to view a live `1280×720` preview from any connected camera role.
+  3. Switch between **Cam 1** and **Cam 2**, drag/resize crops precisely from the table, and adjust **Invert Black/White** per crop—changes push straight to the phone without touching the tripod.
+
+### Step 3 — Enable Live Stream & Saver Mode
+1. Start streaming on `/camera`. Live alpha-transparent crops appear in connected broadcast overlays (`/scripps`, `/nbc`, `/nbaoverlay2`, `/nbaoverlay`, `/fullscreen`) and displays when AI/Optical Sync is enabled on `/control`.
+2. Tap **Saver Mode** on `/camera` for **8+ Hr Marathon Saver Mode**—dims/hides the phone video preview and UI chrome while continuing to stream crops, drastically reducing screen heat and battery drain across full tournament days.
+
+---
+
+## Per-Crop Black/White Invert
+
+Each crop box stores its own independent invert setting (`invertStates`), persisted locally and synced with Remote Alignment:
+
+- **Invert OFF (default)**: Standard bright LED digits on a dark scoreboard housing.
+- **Invert ON**: Flips luminance per crop so high-contrast dark digits on backlit panels become crisp white digits over pure transparency.
+
+Because invert is **per-crop**, you can invert an amber/white shot clock without affecting red/green game clock and score crops on the same board.
+
+---
+
+## Best Practices for 8+ Hour Tournament Days
+
+- **Power**: Plug the scanning phone into a wall outlet or 20,000 mAh PD power bank.
+- **8+ Hr Marathon Saver Mode**: Always enable **Saver Mode** once alignment is verified to keep the OLED/LCD cool and prevent thermal dimming.
+- **Lock Exposure & Focus**: Tap the scoreboard on the phone view and avoid backlighting from gym windows or spotlights directly behind the board.
+- **Manual Redundancy**: If a referee or spectator temporarily blocks the lens, toggle Optical Sync OFF from `/control` to fall back immediately to manual digits or the authoritative `/shotclock` timer.
+- **HTTPS Offline Cert**: If `https://<HOST_IP>:3001` does not respond locally, generate certs manually in the repo root and restart `node server.js`:
+  ```bash
+  openssl req -nodes -new -x509 -keyout key.pem -out cert.pem -days 365 -subj "/CN=localhost"
+  ```
+
+---
+
+## Local HTTP Endpoints (Optical Bridge)
+
+`server.js` accepts camera payloads on both:
+- `POST /api/stream?user=<session>` — primary Optical Bridge crop stream endpoint
+- `POST /api/ocr?user=<session>` — compatible feed endpoint used by external webhooks
+
+---
+
+## Optional External Integration — ScoreSight Webhook
+
+If you prefer using a laptop with a USB webcam/capture card and external OCR instead of the mobile Optical Bridge, [ScoreSight](https://github.com/royshil/scoresight) can push JSON payloads directly to this system:
+
+1. Crop regions named `clock`, `homeScore`, `awayScore`, `period`, and optionally `shotClock`.
+2. In ScoreSight's **API** tab, enable **"Send out API requests to external services"** with format **`JSON (Full)`**:
+   - **Local Mode (`POST`)**: `http://localhost:3000/api/ocr?user=<session>`
+   - **Cloud RTDB (`PUT`)**: `https://hoop-culture-scoreboard-default-rtdb.firebaseio.com/ocr/<session>.json`
+3. Enable **AI Sync** in `/control`.
