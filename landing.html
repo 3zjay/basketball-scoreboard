@@ -2293,8 +2293,8 @@
               <span class="meta-stat-label">Phone, iPad, or Laptop</span>
             </div>
             <div class="meta-stat">
-              <span class="meta-stat-val">Online / Offline</span>
-              <span class="meta-stat-label">Cloud or Local Gym Wi-Fi</span>
+              <span class="meta-stat-val">3 Sync Modes</span>
+              <span class="meta-stat-label">Cloud, Local &amp; Backup Host</span>
             </div>
             <div class="meta-stat">
               <span class="meta-stat-val">5 Scorebugs</span>
@@ -2350,12 +2350,12 @@
       </div>
     </section>
 
-    <!-- HOW IT WORKS — VISUAL GAME-DAY WORKFLOW -->
+    <!-- HOW IT WORKS — TRIPLE-MODE ECOSYSTEM WORKFLOW -->
     <section id="workflow" class="section section-alt">
       <div class="container">
         <div class="editorial-header">
           <div>
-            <span class="eyebrow">How It Works</span>
+            <span class="eyebrow">Triple-Mode Ecosystem Workflow</span>
             <h2 class="section-title">From Courtside Tablet to Live Stream</h2>
           </div>
           <p class="section-desc">
@@ -2365,12 +2365,13 @@
 
         <div class="mode-switch-wrap">
           <div class="mode-toggle-row" role="tablist" aria-label="Game-Day Setup Mode">
-            <button type="button" class="mode-btn is-active" id="bpBtnCloud" role="tab" aria-selected="true" data-arch-mode="cloud">Cloud Mode (Fastest)</button>
-            <button type="button" class="mode-btn" id="bpBtnLocal" role="tab" aria-selected="false" data-arch-mode="local">Offline Gym Mode (No Internet)</button>
+            <button type="button" class="mode-btn is-active" id="bpBtnCloud" role="tab" aria-selected="true" data-arch-mode="cloud">Cloud Mode &middot; Vercel + Firebase</button>
+            <button type="button" class="mode-btn" id="bpBtnLocal" role="tab" aria-selected="false" data-arch-mode="local">Offline Gym &middot; Local Server</button>
+            <button type="button" class="mode-btn" id="bpBtnOnrender" role="tab" aria-selected="false" data-arch-mode="onrender">Backup Cloud &middot; OnRender</button>
           </div>
           <div class="mode-caption">
-            <span class="mode-caption-tag" id="bpStatusText">Cloud Mode</span>
-            <span id="bpModeDesc">Open on any phone, tablet, or laptop using gym Wi-Fi or 5G — no software downloads required.</span>
+            <span class="mode-caption-tag" id="bpStatusText">Vercel + Firebase Cloud</span>
+            <span id="bpModeDesc">Fastest game-day setup on scoreboard.hoopculture.ca — open on any phone, tablet, or laptop over gym Wi-Fi or 5G with zero downloads.</span>
           </div>
         </div>
 
@@ -2380,19 +2381,19 @@
 
         <div class="steps-row">
           <article class="step-card">
-            <span class="step-num">Step 01</span>
-            <h3 class="step-title">Control Courtside</h3>
-            <p class="step-copy">A scorekeeper runs points, fouls, and game clock from an iPad or laptop while a second person runs the handheld 24-second shot clock and Bluetooth PA horn.</p>
+            <span class="step-num" id="wfStep1Num">Step 01</span>
+            <h3 class="step-title" id="wfStep1Title">Control Courtside</h3>
+            <p class="step-copy" id="wfStep1Copy">Run points, fouls, and game clock from an iPad or laptop while a second operator runs the handheld 24-second shot clock and Bluetooth PA horn.</p>
           </article>
           <article class="step-card">
-            <span class="step-num">Step 02</span>
-            <h3 class="step-title">Sync Every Screen</h3>
-            <p class="step-copy">Every tap syncs immediately across the gym over the cloud or a local hotspot — so the bench, wall TVs, and broadcast laptop never fall out of sync.</p>
+            <span class="step-num" id="wfStep2Num">Step 02</span>
+            <h3 class="step-title" id="wfStep2Title">Instant Cloud Sync</h3>
+            <p class="step-copy" id="wfStep2Copy">Every tap syncs automatically across the gym through our global cloud — keeping the bench, wall TVs, and broadcast laptop locked together.</p>
           </article>
           <article class="step-card">
-            <span class="step-num">Step 03</span>
-            <h3 class="step-title">Broadcast Live</h3>
-            <p class="step-copy">Display crisp full-screen scoreboards on arena TVs and add transparent TV-style scorebugs and camera frames directly over your livestream.</p>
+            <span class="step-num" id="wfStep3Num">Step 03</span>
+            <h3 class="step-title" id="wfStep3Title">Broadcast Live</h3>
+            <p class="step-copy" id="wfStep3Copy">Display full-screen scoreboards on arena TVs and drop transparent TV-style scorebugs and camera frames straight into OBS or Streamlabs.</p>
           </article>
         </div>
       </div>
@@ -3092,27 +3093,66 @@
       }
 
       /* Game-Day Setup Mode Switcher */
+      var ARCH_MODES = {
+        cloud: {
+          btnId: 'bpBtnCloud',
+          tag: 'Vercel + Firebase Cloud',
+          desc: 'Fastest game-day setup on scoreboard.hoopculture.ca — open on any phone, tablet, or laptop over gym Wi-Fi or 5G with zero downloads.',
+          steps: [
+            { num: 'Step 01', title: 'Control Courtside', copy: 'Run points, fouls, and game clock from an iPad or laptop while a second operator runs the handheld 24-second shot clock and Bluetooth PA horn.' },
+            { num: 'Step 02', title: 'Instant Cloud Sync', copy: 'Every tap syncs automatically across the gym through our global cloud — keeping the bench, wall TVs, and broadcast laptop locked together.' },
+            { num: 'Step 03', title: 'Broadcast Live', copy: 'Display full-screen scoreboards on arena TVs and drop transparent TV-style scorebugs and camera frames straight into OBS or Streamlabs.' }
+          ]
+        },
+        local: {
+          btnId: 'bpBtnLocal',
+          tag: 'Offline Local Mode',
+          desc: 'Zero-internet gym setup — host the entire scoreboard off one courtside laptop over a local Wi-Fi router or phone hotspot.',
+          steps: [
+            { num: 'Step 01', title: 'Start One Gym Laptop', copy: "Launch the built-in local server on your scorer's table laptop and connect your court tablets and TVs to the same local Wi-Fi." },
+            { num: 'Step 02', title: 'Zero-Internet Local Sync', copy: 'All score changes, shot clock resets, and buzzer alerts stay right inside the gym network — completely unaffected by dead cell reception.' },
+            { num: 'Step 03', title: 'TVs, Overlays & Replays', copy: 'Drive arena HDMI displays, local OBS livestream graphics, and instant replay clips right from the same courtside laptop.' }
+          ]
+        },
+        onrender: {
+          btnId: 'bpBtnOnrender',
+          tag: 'OnRender Backup Cloud',
+          desc: 'Secondary full-stack cloud option — run an independent backup host on OnRender whenever your league wants a second cloud URL on standby.',
+          steps: [
+            { num: 'Step 01', title: 'Open Backup Cloud URL', copy: 'Sign in from any tablet or laptop using your secondary OnRender cloud address with the exact same scorekeeper controls and shot clock.' },
+            { num: 'Step 02', title: 'Redundant Cloud Hosting', copy: 'Runs the full scoreboard server independently in the cloud so tournaments always have a backup host ready if needed.' },
+            { num: 'Step 03', title: 'Same Displays & Overlays', copy: 'Point your arena TVs and OBS browser sources to your backup URL for identical scorebugs, shot clock monitors, and camera frames.' }
+          ]
+        }
+      };
+
       function setArchMode(mode) {
-        var isLocal = mode === 'local';
-        var btnCloud = document.getElementById('bpBtnCloud');
-        var btnLocal = document.getElementById('bpBtnLocal');
+        var activeKey = ARCH_MODES[mode] ? mode : 'cloud';
+        var cfg = ARCH_MODES[activeKey];
         var statusText = document.getElementById('bpStatusText');
         var modeDesc = document.getElementById('bpModeDesc');
 
-        if (btnCloud) {
-          btnCloud.classList.toggle('is-active', !isLocal);
-          btnCloud.setAttribute('aria-selected', String(!isLocal));
-        }
-        if (btnLocal) {
-          btnLocal.classList.toggle('is-active', isLocal);
-          btnLocal.setAttribute('aria-selected', String(isLocal));
-        }
-        if (statusText) statusText.textContent = isLocal ? 'Offline Gym Mode' : 'Cloud Mode';
-        if (modeDesc) {
-          modeDesc.textContent = isLocal
-            ? 'Host everything from one courtside laptop over a local hotspot when a gym has zero internet signal.'
-            : 'Open on any phone, tablet, or laptop using gym Wi-Fi or 5G — no software downloads required.';
-        }
+        Object.keys(ARCH_MODES).forEach(function (key) {
+          var btn = document.getElementById(ARCH_MODES[key].btnId);
+          if (btn) {
+            var isActive = key === activeKey;
+            btn.classList.toggle('is-active', isActive);
+            btn.setAttribute('aria-selected', String(isActive));
+          }
+        });
+
+        if (statusText) statusText.textContent = cfg.tag;
+        if (modeDesc) modeDesc.textContent = cfg.desc;
+
+        cfg.steps.forEach(function (step, idx) {
+          var i = idx + 1;
+          var numEl = document.getElementById('wfStep' + i + 'Num');
+          var titleEl = document.getElementById('wfStep' + i + 'Title');
+          var copyEl = document.getElementById('wfStep' + i + 'Copy');
+          if (numEl) numEl.textContent = step.num;
+          if (titleEl) titleEl.textContent = step.title;
+          if (copyEl) copyEl.textContent = step.copy;
+        });
       }
 
       /* Suite Category Filter */

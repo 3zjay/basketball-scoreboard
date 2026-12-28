@@ -299,6 +299,7 @@ function stopShotClock(u) {
 
 const ROUTES = {
   '/':                   'landing.html',
+  '/index.html':         'landing.html',
   '/launcher':           'launcher.html',
   '/control':            'basketball-scoreboard.html',
   '/landing':            'landing.html',

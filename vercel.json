@@ -5,6 +5,7 @@
   ],
   "rewrites": [
     { "source": "/", "destination": "/landing.html" },
+    { "source": "/index.html", "destination": "/landing.html" },
     { "source": "/landing", "destination": "/landing.html" },
     { "source": "/launcher", "destination": "/launcher.html" },
     { "source": "/login", "destination": "/login.html" },
