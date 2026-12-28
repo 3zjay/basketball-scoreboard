@@ -348,6 +348,7 @@ const ROUTES = {
   '/workflow-offline-local.jpg': 'workflow-offline-local.jpg',
   '/workflow-backup-onrender.jpg': 'workflow-backup-onrender.jpg',
   '/workflow-optical-bridge.jpg': 'workflow-optical-bridge.jpg',
+  '/promo-ezlive-beta.jpg': 'promo-ezlive-beta.jpg',
   '/firebase-config.js': 'firebase-config.js',
   '/LOCAL_SETUP.md': 'LOCAL_SETUP.md',
   '/AI_SCOREBOARD_GUIDE.md': 'AI_SCOREBOARD_GUIDE.md',
