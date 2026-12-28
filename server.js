@@ -342,6 +342,8 @@ const ROUTES = {
   '/marketing-workflow-dark.png': 'marketing-workflow-dark.png',
   '/marketing-workflow-ai-dark.png': 'marketing-workflow-ai-dark.png',
   '/marketing-workflow-mobile-ocr.jpg': 'marketing-workflow-mobile-ocr.jpg',
+  '/workflow-gameday-pro.jpg': 'workflow-gameday-pro.jpg',
+  '/workflow-optical-bridge.jpg': 'workflow-optical-bridge.jpg',
   '/firebase-config.js': 'firebase-config.js',
   '/LOCAL_SETUP.md': 'LOCAL_SETUP.md',
   '/AI_SCOREBOARD_GUIDE.md': 'AI_SCOREBOARD_GUIDE.md',

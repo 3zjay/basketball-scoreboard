@@ -627,9 +627,9 @@
     }
 
     .hero-meta-strip {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px 22px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
       margin-top: 32px;
       padding-top: 20px;
       border-top: 1px solid var(--border);
@@ -644,10 +644,11 @@
 
     .meta-stat-val {
       font-family: var(--font-display);
-      font-size: 22px;
-      line-height: 1;
-      letter-spacing: 0.5px;
+      font-size: 19px;
+      line-height: 1.05;
+      letter-spacing: 0.4px;
       color: var(--white);
+      white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
 
@@ -1813,6 +1814,403 @@
         align-items: flex-start;
       }
     }
+
+    /* ========================
+       VISUAL SHOWCASE & DIAGRAMS
+    ======================== */
+    .hero-showcase {
+      background: linear-gradient(160deg, #16100c 0%, #0d0907 60%, #120c08 100%);
+      border: 1px solid var(--border2);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .showcase-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: rgba(8, 6, 5, 0.85);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .showcase-bar-title {
+      font-family: var(--font-cond);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--white);
+    }
+
+    .showcase-live-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(232, 67, 10, 0.45);
+      background: rgba(232, 67, 10, 0.14);
+      font-family: var(--font-cond);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: #ff8c52;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .showcase-stage {
+      position: relative;
+      aspect-ratio: 16 / 10;
+      background:
+        radial-gradient(ellipse 80% 55% at 50% 0%, rgba(232, 67, 10, 0.16), transparent 65%),
+        linear-gradient(180deg, #1b130d 0%, #0e0a07 72%, #080605 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 20px;
+      overflow: hidden;
+    }
+
+    .showcase-stage::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      background-size: 32px 32px;
+      pointer-events: none;
+    }
+
+    .showcase-court-mark {
+      position: absolute;
+      top: 18%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 170px;
+      height: 170px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(232, 67, 10, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .showcase-court-mark img {
+      width: 112px;
+      height: auto;
+      opacity: 0.92;
+      filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.8));
+    }
+
+    .pill-preview {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: stretch;
+      background: linear-gradient(180deg, #1a1410 0%, #0c0907 100%);
+      border: 1.5px solid #3d2c1e;
+      border-radius: 999px;
+      overflow: hidden;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(232, 67, 10, 0.2);
+    }
+
+    .pill-team {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 18px;
+    }
+
+    .pill-team.home {
+      border-left: 4px solid var(--orange);
+    }
+
+    .pill-team.away {
+      border-right: 4px solid var(--gold2);
+      flex-direction: row-reverse;
+    }
+
+    .pill-name {
+      font-family: var(--font-cond);
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--white);
+      white-space: nowrap;
+    }
+
+    .pill-score {
+      font-family: var(--font-display);
+      font-size: 28px;
+      line-height: 1;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pill-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 6px 14px;
+      background: #080605;
+      border-left: 1px solid var(--border2);
+      border-right: 1px solid var(--border2);
+      min-width: 96px;
+    }
+
+    .pill-clock-line {
+      font-family: var(--font-cond);
+      font-size: 15px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      color: var(--white);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+    }
+
+    .pill-sub-line {
+      font-family: var(--font-cond);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: var(--gold2);
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .showcase-perks {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-top: 1px solid var(--border);
+      background: var(--bg2);
+    }
+
+    .showcase-perk {
+      padding: 14px 12px;
+      text-align: center;
+      border-right: 1px solid var(--border);
+    }
+
+    .showcase-perk:last-child {
+      border-right: none;
+    }
+
+    .showcase-perk strong {
+      display: block;
+      font-family: var(--font-cond);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: var(--white);
+    }
+
+    .showcase-perk span {
+      display: block;
+      font-size: 12px;
+      color: var(--grey);
+      margin-top: 3px;
+    }
+
+    .mode-switch-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .mode-toggle-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .mode-btn {
+      appearance: none;
+      background: var(--bg3);
+      border: 1px solid var(--border2);
+      border-radius: 5px;
+      color: var(--grey);
+      font-family: var(--font-cond);
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      padding: 9px 18px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .mode-btn:hover {
+      color: var(--white);
+      border-color: var(--orange);
+    }
+
+    .mode-btn.is-active {
+      background: linear-gradient(135deg, #e8430a, #ff6b1a);
+      border-color: var(--orange2);
+      color: #ffffff;
+    }
+
+    .mode-caption {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--orange);
+      border-radius: 6px;
+      font-size: 14px;
+      color: var(--white);
+      width: 100%;
+    }
+
+    .mode-caption-tag {
+      font-family: var(--font-cond);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.6px;
+      text-transform: uppercase;
+      color: var(--gold2);
+      white-space: nowrap;
+    }
+
+    .diagram-frame {
+      width: 100%;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border2);
+      background: #080605;
+      box-shadow: 0 26px 70px rgba(0, 0, 0, 0.72);
+    }
+
+    .diagram-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .steps-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-top: 22px;
+    }
+
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px 22px;
+      transition: border-color 0.18s ease;
+    }
+
+    .step-card:hover {
+      border-color: var(--border2);
+    }
+
+    .step-num {
+      font-family: var(--font-cond);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 2.2px;
+      text-transform: uppercase;
+      color: var(--orange);
+      margin-bottom: 6px;
+      display: block;
+    }
+
+    .step-title {
+      font-family: var(--font-cond);
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: var(--white);
+      margin-bottom: 6px;
+    }
+
+    .step-copy {
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--grey);
+    }
+
+    .optical-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-top: 24px;
+    }
+
+    @media (max-width: 900px) {
+      .steps-row {
+        grid-template-columns: 1fr;
+      }
+      .showcase-perks {
+        grid-template-columns: 1fr;
+      }
+      .showcase-perk {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+      }
+      .showcase-perk:last-child {
+        border-bottom: none;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .hero-meta-strip {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 16px 14px;
+      }
+      .pill-name {
+        font-size: 11px;
+        letter-spacing: 0.8px;
+      }
+      .pill-score {
+        font-size: 22px;
+      }
+      .pill-team {
+        padding: 8px 12px;
+      }
+      .pill-center {
+        min-width: 78px;
+        padding: 5px 8px;
+      }
+      .mode-caption {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+      }
+      .showcase-court-mark {
+        width: 120px;
+        height: 120px;
+        top: 12%;
+      }
+      .showcase-court-mark img {
+        width: 82px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -1826,8 +2224,10 @@
       </a>
 
       <ul class="nav-links" aria-label="Primary Navigation">
-        <li><a href="#architecture">Architecture</a></li>
-        <li><a href="#screens">Suite</a></li>
+        <li><a href="#workflow">How It Works</a></li>
+        <li><a href="#optical-sync">Optical Sync</a></li>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#screens">Screens</a></li>
         <li><a href="#user-guide">Guides</a></li>
       </ul>
 
@@ -1849,8 +2249,10 @@
 
     <div class="nav-mobile-drawer" id="mobileDrawer">
       <nav class="nav-mobile-links" aria-label="Mobile Navigation">
-        <a href="#architecture" class="mobile-nav-link">Architecture</a>
-        <a href="#screens" class="mobile-nav-link">Suite</a>
+        <a href="#workflow" class="mobile-nav-link">How It Works</a>
+        <a href="#optical-sync" class="mobile-nav-link">Optical Sync</a>
+        <a href="#features" class="mobile-nav-link">Features</a>
+        <a href="#screens" class="mobile-nav-link">Screens</a>
         <a href="#user-guide" class="mobile-nav-link">Guides</a>
       </nav>
       <div class="nav-mobile-actions">
@@ -1866,298 +2268,256 @@
     <section class="hero-section">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <span class="eyebrow">Hoop Culture™ Broadcast Suite · V2.5</span>
+          <span class="eyebrow">Hoop Culture™ Scoreboard Studio</span>
           <h1 class="hero-title">
-            Courtside Scoreboard
-            <span class="accent">&amp; Broadcast Engine</span>
+            Pro Scoreboard &amp;
+            <span class="accent">Live Broadcast Suite</span>
           </h1>
           <p class="hero-lead">
-            Production scorekeeping, server-time <strong>24-second shot clock</strong>, Optical Bridge pixel-crop streaming, and transparent OBS overlays built for gyms with or without internet. Switch seamlessly between <strong>Firebase Cloud Sync</strong> and offline <strong>Node.js LAN</strong>.
+            Run a complete basketball arena scoreboard, 24-second shot clock, and TV-grade livestream graphics from any phone, tablet, or laptop — built for real gyms, with or without internet.
           </p>
 
           <div class="hero-cta-row">
             <a href="/control" class="btn btn-primary" id="heroControlBtn" data-suite-link>Launch Control Board →</a>
-            <a href="/shotclock" class="btn btn-secondary" data-suite-link>24s Shot Clock</a>
+            <a href="/shotclock" class="btn btn-secondary" data-suite-link>Open 24s Shot Clock</a>
           </div>
 
           <div class="hero-quiet-row">
+            <a href="#workflow" class="text-link">See How It Works ↓</a>
             <a href="#user-guide" class="text-link">Read Operator Guides →</a>
-            <a href="/camera" class="text-link" data-suite-link>Optical Bridge Scanner ↗</a>
           </div>
 
           <div class="hero-meta-strip">
             <div class="meta-stat">
-              <span class="meta-stat-val">100ms</span>
-              <span class="meta-stat-label">Local Tick Loop</span>
+              <span class="meta-stat-val">Any Device</span>
+              <span class="meta-stat-label">Phone, iPad, or Laptop</span>
             </div>
             <div class="meta-stat">
-              <span class="meta-stat-val">~180B</span>
-              <span class="meta-stat-label">Shot Clock Node</span>
+              <span class="meta-stat-val">Online / Offline</span>
+              <span class="meta-stat-label">Cloud or Local Gym Wi-Fi</span>
             </div>
             <div class="meta-stat">
-              <span class="meta-stat-val">5 Styles</span>
-              <span class="meta-stat-label">OBS Cam Frames</span>
+              <span class="meta-stat-val">5 Scorebugs</span>
+              <span class="meta-stat-label">Ready for OBS &amp; Streams</span>
             </div>
             <div class="meta-stat">
-              <span class="meta-stat-val">0 KB</span>
-              <span class="meta-stat-label">Server Video Cost</span>
+              <span class="meta-stat-val">5 Cam Frames</span>
+              <span class="meta-stat-label">Custom Courtside Looks</span>
             </div>
           </div>
         </div>
 
-        <!-- DEPLOYMENT & SYNC ARCHITECTURE BLUEPRINT CARD -->
-        <aside class="blueprint-card" aria-label="Deployment and Sync Architecture">
-          <div class="bp-header">
-            <div class="bp-title-group">
-              <span class="bp-kicker">System Topology</span>
-              <span class="bp-title">Deployment &amp; Sync Architecture</span>
-            </div>
-            <span class="bp-status"><span class="status-dot">●</span><span id="bpStatusText">CLOUD ACTIVE</span></span>
+        <!-- LIVE BROADCAST PREVIEW SHOWCASE -->
+        <aside class="hero-showcase" aria-label="Live Broadcast Preview">
+          <div class="showcase-bar">
+            <span class="showcase-bar-title">Hoop Culture Scorebug Preview</span>
+            <span class="showcase-live-badge"><span class="status-dot">●</span>Live Broadcast</span>
           </div>
-
-          <div class="bp-toggle-bar" role="tablist" aria-label="Sync Mode">
-            <button type="button" class="bp-toggle-btn is-active" id="bpBtnCloud" role="tab" aria-selected="true" aria-controls="bpPanelCloud" data-arch-mode="cloud">
-              <span class="bp-toggle-name">Cloud Sync</span>
-              <span class="bp-toggle-sub">Vercel + Firebase RTDB</span>
-            </button>
-            <button type="button" class="bp-toggle-btn" id="bpBtnLocal" role="tab" aria-selected="false" aria-controls="bpPanelLocal" data-arch-mode="local">
-              <span class="bp-toggle-name">Offline Gym LAN</span>
-              <span class="bp-toggle-sub">Node.js :3000 / HTTPS :3001</span>
-            </button>
-          </div>
-
-          <!-- CLOUD PANEL -->
-          <div class="arch-panel is-active" id="bpPanelCloud" role="tabpanel" aria-labelledby="bpBtnCloud">
-            <div class="flow-stack">
-              <div class="flow-node">
-                <div class="flow-node-left">
-                  <span class="icon-box" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
-                  </span>
-                  <div>
-                    <div class="flow-node-role">Operator &amp; Shot Clock Devices</div>
-                    <div class="flow-node-detail">Writes end-timestamp target &amp; game state</div>
-                  </div>
-                </div>
-                <span class="flow-node-tag">/control · /shotclock</span>
-              </div>
-
-              <div class="flow-connector">
-                <span class="flow-connector-line" aria-hidden="true"></span>
-                <span class="flow-connector-text">RTDB write → shotclock/&lt;user&gt; (~180B payload)</span>
-              </div>
-
-              <div class="flow-node flow-node-accent">
-                <div class="flow-node-left">
-                  <span class="icon-box" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
-                  </span>
-                  <div>
-                    <div class="flow-node-role">Firebase Realtime Database</div>
-                    <div class="flow-node-detail">.info/serverTimeOffset syncs every display clock</div>
-                  </div>
-                </div>
-                <span class="flow-node-tag">ZERO DRIFT</span>
-              </div>
-
-              <div class="flow-connector">
-                <span class="flow-connector-line" aria-hidden="true"></span>
-                <span class="flow-connector-text">100ms local countdown + BroadcastChannel fanout</span>
-              </div>
-
-              <div class="flow-node">
-                <div class="flow-node-left">
-                  <span class="icon-box" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-                  </span>
-                  <div>
-                    <div class="flow-node-role">OBS Overlays &amp; Venue TVs</div>
-                    <div class="flow-node-detail">Transparent Browser Sources &amp; fullscreen boards</div>
-                  </div>
-                </div>
-                <span class="flow-node-tag">?user=scoped</span>
-              </div>
+          <div class="showcase-stage">
+            <div class="showcase-court-mark" aria-hidden="true">
+              <img src="/hoop-culture-logo-256.png" onerror="this.onerror=null;this.src='/hoop-culture-logo2.png'" alt="">
             </div>
-
-            <div class="bp-specs-grid">
-              <div class="bp-spec-item">
-                <div class="bp-spec-label">Clock Authority</div>
-                <div class="bp-spec-value">.info/serverTimeOffset</div>
+            <div class="pill-preview" aria-label="Sample scoreboard overlay showing Home 74, Visitors 71, 4th Quarter 02:18, Shot Clock 24">
+              <div class="pill-team home">
+                <span class="pill-name">Hoop Culture</span>
+                <span class="pill-score">74</span>
               </div>
-              <div class="bp-spec-item">
-                <div class="bp-spec-label">Payload Node</div>
-                <div class="bp-spec-value">shotclock/&lt;user&gt; ~180B</div>
+              <div class="pill-center">
+                <span class="pill-clock-line">02:18</span>
+                <span class="pill-sub-line">4TH · 24</span>
               </div>
-              <div class="bp-spec-item">
-                <div class="bp-spec-label">Video Bandwidth</div>
-                <div class="bp-spec-value">0 server relay cost</div>
-              </div>
-              <div class="bp-spec-item">
-                <div class="bp-spec-label">Production Host</div>
-                <div class="bp-spec-value">scoreboard.hoopculture.ca</div>
+              <div class="pill-team away">
+                <span class="pill-name">Visitors</span>
+                <span class="pill-score">71</span>
               </div>
             </div>
           </div>
-
-          <!-- LOCAL LAN PANEL -->
-          <div class="arch-panel" id="bpPanelLocal" role="tabpanel" aria-labelledby="bpBtnLocal">
-            <div class="flow-stack">
-              <div class="flow-node">
-                <div class="flow-node-left">
-                  <span class="icon-box" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"></path><path d="M1.42 9a16 16 0 0 1 21.16 0"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><line x1="12" y1="20" x2="12.01" y2="20"></line></svg>
-                  </span>
-                  <div>
-                    <div class="flow-node-role">Gym Wi-Fi Hotspot / Router</div>
-                    <div class="flow-node-detail">Zero internet needed during live league play</div>
-                  </div>
-                </div>
-                <span class="flow-node-tag">HTTP :3000</span>
-              </div>
-
-              <div class="flow-connector">
-                <span class="flow-connector-line" aria-hidden="true"></span>
-                <span class="flow-connector-text">Direct REST POST + SSE event stream</span>
-              </div>
-
-              <div class="flow-node flow-node-accent">
-                <div class="flow-node-left">
-                  <span class="icon-box" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"></rect><rect x="2" y="14" width="20" height="8" rx="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>
-                  </span>
-                  <div>
-                    <div class="flow-node-role">Local Node.js Engine (server.js)</div>
-                    <div class="flow-node-detail">Serves suite, SSL camera feed &amp; Quick Tunnel</div>
-                  </div>
-                </div>
-                <span class="flow-node-tag">HTTPS :3001</span>
-              </div>
-
-              <div class="flow-connector">
-                <span class="flow-connector-line" aria-hidden="true"></span>
-                <span class="flow-connector-text">Zero-latency local SSE + OBS WebSocket v5</span>
-              </div>
-
-              <div class="flow-node">
-                <div class="flow-node-left">
-                  <span class="icon-box" aria-hidden="true">
-                    <svg viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2"></rect></svg>
-                  </span>
-                  <div>
-                    <div class="flow-node-role">HDMI Arena TVs &amp; OBS / Streamlabs</div>
-                    <div class="flow-node-detail">Local replay buffer save + Optical Bridge ingest</div>
-                  </div>
-                </div>
-                <span class="flow-node-tag">LAN + TUNNEL</span>
-              </div>
+          <div class="showcase-perks">
+            <div class="showcase-perk">
+              <strong>Instant Control</strong>
+              <span>Tap scores &amp; fouls courtside</span>
             </div>
-
-            <div class="bp-specs-grid">
-              <div class="bp-spec-item">
-                <div class="bp-spec-label">Ports</div>
-                <div class="bp-spec-value">HTTP :3000 / HTTPS :3001</div>
-              </div>
-              <div class="bp-spec-item">
-                <div class="bp-spec-label">Remote Access</div>
-                <div class="bp-spec-value">Auto Cloudflare Tunnel</div>
-              </div>
-              <div class="bp-spec-item">
-                <div class="bp-spec-label">Camera HTTPS</div>
-                <div class="bp-spec-value">Self-signed cert on :3001</div>
-              </div>
-              <div class="bp-spec-item">
-                <div class="bp-spec-label">Replay Automation</div>
-                <div class="bp-spec-value">OBS WebSocket v5 / SLOBS</div>
-              </div>
+            <div class="showcase-perk">
+              <strong>Synced Shot Clock</strong>
+              <span>Every TV stays locked on zero</span>
+            </div>
+            <div class="showcase-perk">
+              <strong>One-Link Graphics</strong>
+              <span>Drop straight into OBS</span>
             </div>
           </div>
         </aside>
       </div>
     </section>
 
-    <!-- LATEST UPDATES & CORE MODULES (BENTO) -->
-    <section id="architecture" class="section">
+    <!-- HOW IT WORKS — VISUAL GAME-DAY WORKFLOW -->
+    <section id="workflow" class="section section-alt">
       <div class="container">
         <div class="editorial-header">
           <div>
-            <span class="eyebrow">Core Architecture · 06 Subsystems</span>
-            <h2 class="section-title">Latest Updates &amp; Engine Modules</h2>
+            <span class="eyebrow">How It Works</span>
+            <h2 class="section-title">From Courtside Tablet to Live Stream</h2>
           </div>
           <p class="section-desc">
-            Every subsystem is engineered around courtside reliability: compact timestamp payloads, deterministic audio timing, pixel-accurate hardware clock crops, and instant failover between cloud and gym LAN.
+            No complicated hardware racks or expensive broadcast trucks. Control the game on one tablet or phone, and every TV, shot clock monitor, and livestream overlay updates together in real time.
+          </p>
+        </div>
+
+        <div class="mode-switch-wrap">
+          <div class="mode-toggle-row" role="tablist" aria-label="Game-Day Setup Mode">
+            <button type="button" class="mode-btn is-active" id="bpBtnCloud" role="tab" aria-selected="true" data-arch-mode="cloud">Cloud Mode (Fastest)</button>
+            <button type="button" class="mode-btn" id="bpBtnLocal" role="tab" aria-selected="false" data-arch-mode="local">Offline Gym Mode (No Internet)</button>
+          </div>
+          <div class="mode-caption">
+            <span class="mode-caption-tag" id="bpStatusText">Cloud Mode</span>
+            <span id="bpModeDesc">Open on any phone, tablet, or laptop using gym Wi-Fi or 5G — no software downloads required.</span>
+          </div>
+        </div>
+
+        <figure class="diagram-frame">
+          <img src="/workflow-gameday-pro.jpg" alt="Hoop Culture Game-Day Scoreboard Workflow diagram showing Courtside Control tablet, 24s shot clock phone, and Bluetooth PA speaker syncing through Live Sync to Livestream Overlay, Arena Display TV, and 24s Shot Clock TV">
+        </figure>
+
+        <div class="steps-row">
+          <article class="step-card">
+            <span class="step-num">Step 01</span>
+            <h3 class="step-title">Control Courtside</h3>
+            <p class="step-copy">A scorekeeper runs points, fouls, and game clock from an iPad or laptop while a second person runs the handheld 24-second shot clock and Bluetooth PA horn.</p>
+          </article>
+          <article class="step-card">
+            <span class="step-num">Step 02</span>
+            <h3 class="step-title">Sync Every Screen</h3>
+            <p class="step-copy">Every tap syncs immediately across the gym over the cloud or a local hotspot — so the bench, wall TVs, and broadcast laptop never fall out of sync.</p>
+          </article>
+          <article class="step-card">
+            <span class="step-num">Step 03</span>
+            <h3 class="step-title">Broadcast Live</h3>
+            <p class="step-copy">Display crisp full-screen scoreboards on arena TVs and add transparent TV-style scorebugs and camera frames directly over your livestream.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- OPTICAL CAMERA SCOREBOARD SYNC -->
+    <section id="optical-sync" class="section">
+      <div class="container">
+        <div class="editorial-header">
+          <div>
+            <span class="eyebrow">Optical Camera Sync</span>
+            <h2 class="section-title">Already Have a Wall Scoreboard?</h2>
+          </div>
+          <p class="section-desc">
+            Point any smartphone on a tripod at your gym's existing wall clock — your real LED numbers stream straight into your livestream graphics with zero manual typing.
+          </p>
+        </div>
+
+        <figure class="diagram-frame">
+          <img src="/workflow-optical-bridge.jpg" alt="Hoop Culture Optical Camera Scoreboard Sync diagram showing a smartphone on a tripod capturing a physical gym LED scoreboard and streaming live digits through Optical Bridge to an OBS livestream overlay and arena TV display">
+        </figure>
+
+        <div class="steps-row">
+          <article class="step-card">
+            <span class="step-num">Zero Double Work</span>
+            <h3 class="step-title">No Typing Scores Twice</h3>
+            <p class="step-copy">Let the gym operator keep running the building's wall board as usual while your livestream automatically mirrors the exact clock and score.</p>
+          </article>
+          <article class="step-card">
+            <span class="step-num">Tournament Ready</span>
+            <h3 class="step-title">Built for 8+ Hour Days</h3>
+            <p class="step-copy">Low-power saver mode keeps your tripod phone cool and responsive across full weekend slates without draining battery or stalling.</p>
+          </article>
+          <article class="step-card">
+            <span class="step-num">Flexible Camera Setup</span>
+            <h3 class="step-title">Optional Shot Clock Cam</h3>
+            <p class="step-copy">Use one phone for the whole board, or add a second camera aimed at the backboard shot clock whenever it sits across the gym.</p>
+          </article>
+        </div>
+
+        <div class="optical-actions">
+          <a href="/camera" class="btn btn-primary" data-suite-link>Launch Camera Scanner →</a>
+          <button type="button" class="btn btn-secondary" data-doc-open="ai">View Setup Guide</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PLAIN-ENGLISH FEATURE OVERVIEW -->
+    <section id="features" class="section section-alt">
+      <div class="container">
+        <div class="editorial-header">
+          <div>
+            <span class="eyebrow">Built for Real Game Days</span>
+            <h2 class="section-title">Everything You Need in One Suite</h2>
+          </div>
+          <p class="section-desc">
+            Designed with league commissioners, gym scorekeepers, and livestream crews so every game looks like a televised matchup without extra hardware headaches.
           </p>
         </div>
 
         <div class="bento-grid">
-          <!-- MODULE 01 (span-7) -->
           <article class="bento-card span-7">
             <div class="bento-top">
               <span class="icon-box" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2"></path><path d="M9 2h6"></path><path d="M12 2v3"></path></svg>
               </span>
-              <span class="bento-num">Module 01</span>
+              <span class="bento-num">01</span>
             </div>
-            <h3 class="bento-title">Server-Time 24s Shot Clock</h3>
+            <h3 class="bento-title">Rock-Solid 24-Second Shot Clock</h3>
             <p class="bento-copy">
-              Built on Firebase <code>.info/serverTimeOffset</code> with a <code>100ms</code> local countdown loop backed by a compact <code>shotclock/&lt;user&gt;</code> (~180B) timestamp node. Includes period selector (<code>1ST–4TH, OT, 2OT</code>), Screen Wake Lock, and zero 647KB full-state overwrites or leader freezes.
+              Give your shot-clock operator a dedicated phone or tablet screen with instant 24s and 14s resets, quarter controls, screen-always-on protection, and smooth countdowns that stay synced across every display in the gym.
             </p>
             <div class="bento-footer">
               <a href="/shotclock" class="route-chip" data-suite-link>/shotclock</a>
               <a href="/shotclock-display" class="route-chip" data-suite-link>/shotclock-display</a>
-              <span class="spec-chip spec-chip-green">Zero Leader Freeze</span>
             </div>
           </article>
 
-          <!-- MODULE 02 (span-5) -->
           <article class="bento-card span-5">
             <div class="bento-top">
               <span class="icon-box" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
               </span>
-              <span class="bento-num">Module 02</span>
+              <span class="bento-num">02</span>
             </div>
-            <h3 class="bento-title">Bluetooth &amp; Web Audio Buzzer</h3>
+            <h3 class="bento-title">Bluetooth &amp; PA Speaker Buzzer Sync</h3>
             <p class="bento-copy">
-              Pre-decoded Web Audio PCM horn with <code>38ms</code> leading silence trimmed for instant impact. A <code>20 Hz / -94 dB</code> Bluetooth speaker keep-alive prevents sleep dropouts, paired with per-device <code>?btlead=</code> offset tuning and zero phantom horns on load or tap.
+              Loud stadium horn that keeps Bluetooth speakers awake between possessions and lets you fine-tune wireless audio timing so the horn hits right when the clock reaches zero — with zero false buzzes.
             </p>
             <div class="bento-footer">
-              <span class="spec-chip spec-chip-gold">0–500ms BT Lead</span>
-              <span class="spec-chip">20 Hz Keep-Alive</span>
+              <span class="spec-chip spec-chip-gold">Wireless Sync Ready</span>
+              <span class="spec-chip">No Sleep Delay</span>
             </div>
           </article>
 
-          <!-- MODULE 03 (span-5) -->
           <article class="bento-card span-5">
             <div class="bento-top">
               <span class="icon-box" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle></svg>
               </span>
-              <span class="bento-num">Module 03</span>
+              <span class="bento-num">03</span>
             </div>
-            <h3 class="bento-title">Optical Bridge Camera Scanner</h3>
+            <h3 class="bento-title">Phone Camera Scoreboard Sync</h3>
             <p class="bento-copy">
-              Native <code>1280×720</code> live pixel-crop streaming directly from physical gym LED boards — no fragile OCR digit guessing. Supports Multi-Cam roles (<code>All-in-One</code>, <code>Cam 1 Main + optional Shot Clock</code>, <code>Cam 2 Shot Clock</code>), remote alignment from <code>/control</code>, per-crop alpha invert, and 8+ hr Marathon Saver Mode.
+              Mount a smartphone on a tripod aimed at any physical gym scoreboard to pull live clock and score digits straight into your livestream overlays — complete with remote crop alignment from your main tablet.
             </p>
             <div class="bento-footer">
               <a href="/camera" class="route-chip" data-suite-link>/camera</a>
-              <span class="spec-chip">8+ Hr Saver</span>
+              <span class="spec-chip">8+ Hr Saver Mode</span>
             </div>
           </article>
 
-          <!-- MODULE 04 (span-7) -->
           <article class="bento-card span-7">
             <div class="bento-top">
               <span class="icon-box" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="12" cy="12" r="4"></circle><line x1="3" y1="9" x2="5" y2="9"></line><line x1="19" y1="9" x2="21" y2="9"></line></svg>
               </span>
-              <span class="bento-num">Module 04</span>
+              <span class="bento-num">04</span>
             </div>
-            <h3 class="bento-title">5 Standalone OBS Camera Frames</h3>
+            <h3 class="bento-title">5 Custom Camera Frames for Live Streams</h3>
             <p class="bento-copy">
-              Transparent face-cam and courtside camera overlays crafted for OBS Browser Sources. Switch between <code>Fire &amp; Steel</code>, <code>Stadium Pill</code>, <code>Network Gold</code>, <code>Hardwood Ember</code>, and <code>Pro Viewfinder</code> with live hotkeys (<code>1–5</code>, <code>F</code>, <code>G</code>, <code>H</code>) and URL query presets.
+              Give commentators, post-game interviews, and sideline cameras a finished TV look with five transparent overlay frames ready to sit cleanly alongside any scoreboard graphic.
             </p>
             <div class="bento-footer">
-              <a href="/frontcam?gallery=1" class="route-chip" data-suite-link>/frontcam?gallery=1</a>
+              <a href="/frontcam?gallery=1" class="route-chip" data-suite-link>5-Style Gallery</a>
               <a href="/cam1" class="route-chip" data-suite-link>/cam1</a>
               <a href="/cam2" class="route-chip" data-suite-link>/cam2</a>
               <a href="/cam3" class="route-chip" data-suite-link>/cam3</a>
@@ -2166,17 +2526,16 @@
             </div>
           </article>
 
-          <!-- MODULE 05 (span-6) -->
           <article class="bento-card span-6">
             <div class="bento-top">
               <span class="icon-box" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
               </span>
-              <span class="bento-num">Module 05</span>
+              <span class="bento-num">05</span>
             </div>
-            <h3 class="bento-title">Broadcast Scorebugs &amp; Venue Displays</h3>
+            <h3 class="bento-title">TV-Style Scorebugs &amp; Arena Monitors</h3>
             <p class="bento-copy">
-              Transparent network-grade OBS scorebugs paired with full-bleed arena TV displays. All graphics stay locked in sync across Firebase RTDB, local Server-Sent Events, and in-browser <code>BroadcastChannel</code> feeds.
+              Pick from five clean transparent livestream overlays — Stadium Pill, NBC Network, NBA Bars, and Minimal Fullscreen — plus full-bleed TV displays made for gyms and wall projectors.
             </p>
             <div class="bento-footer">
               <a href="/scripps" class="route-chip" data-suite-link>/scripps</a>
@@ -2187,22 +2546,21 @@
             </div>
           </article>
 
-          <!-- MODULE 06 (span-6) -->
           <article class="bento-card span-6">
             <div class="bento-top">
               <span class="icon-box" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
               </span>
-              <span class="bento-num">Module 06</span>
+              <span class="bento-num">06</span>
             </div>
-            <h3 class="bento-title">Dual-Mode Engine &amp; Replay Automation</h3>
+            <h3 class="bento-title">Works Online or Completely Offline</h3>
             <p class="bento-copy">
-              Run globally on <code>scoreboard.hoopculture.ca</code> or drop offline onto local <code>server.js</code> (<code>:3000</code> HTTP / <code>:3001</code> HTTPS) with automatic Cloudflare Quick Tunnel provisioning. Includes OBS WebSocket v5 and Streamlabs Replay Buffer auto-save hooks.
+              Open straight from the browser in seconds when you have internet, or host directly off one courtside laptop in gyms with zero signal — plus built-in instant replay triggers for OBS and Streamlabs.
             </p>
             <div class="bento-footer">
-              <span class="spec-chip spec-chip-green">Cloud + Offline LAN</span>
+              <span class="spec-chip spec-chip-green">Online + Offline</span>
               <a href="/launcher" class="route-chip" data-suite-link>/launcher</a>
-              <span class="spec-chip">OBS WS v5</span>
+              <span class="spec-chip">Instant Replay Ready</span>
             </div>
           </article>
         </div>
@@ -2210,15 +2568,15 @@
     </section>
 
     <!-- CATEGORIZED LIVE SUITE DIRECTORY -->
-    <section id="screens" class="section section-alt">
+    <section id="screens" class="section">
       <div class="container">
         <div class="editorial-header">
           <div>
             <span class="eyebrow">Live Suite Directory</span>
-            <h2 class="section-title">Every Route &amp; Operator Screen</h2>
+            <h2 class="section-title">Open Any Screen in One Click</h2>
           </div>
           <p class="section-desc">
-            Filter by workflow to launch controllers, arena displays, transparent OBS scorebugs, or standalone camera frames. Active session accounts automatically append <code>?user=</code> on every link.
+            Choose a controller for the scorer's table, a big-screen display for the arena, a transparent scorebug for your stream, or a custom camera frame for courtside hosts.
           </p>
         </div>
 
@@ -2255,7 +2613,7 @@
               <span class="suite-cat">Controls</span>
             </div>
             <h3 class="suite-title">24s Shot Clock Ctrl</h3>
-            <p class="suite-desc">Handheld mobile/tablet controller with server-time sync, 14s/24s resets, period selector, Wake Lock, and BT lead tuning.</p>
+            <p class="suite-desc">Handheld phone or tablet controller with 14s and 24s resets, quarter controls, always-on screen, and wireless buzzer timing.</p>
             <div class="suite-card-foot">
               <span class="route-chip">/shotclock</span>
               <a href="/shotclock" class="open-link" data-suite-link>Open ↗</a>
@@ -2270,7 +2628,7 @@
               <span class="suite-cat">Controls</span>
             </div>
             <h3 class="suite-title">Optical Bridge Camera</h3>
-            <p class="suite-desc">Dual-role mobile scanner streaming 1280×720 live pixel crops from gym LED scoreboards and backboard shot clocks.</p>
+            <p class="suite-desc">Smartphone tripod scanner that streams real game clock and score digits from physical gym scoreboards into your broadcast.</p>
             <div class="suite-card-foot">
               <span class="route-chip">/camera</span>
               <a href="/camera" class="open-link" data-suite-link>Open ↗</a>
@@ -2346,7 +2704,7 @@
               <span class="suite-cat">Venue Displays</span>
             </div>
             <h3 class="suite-title">Shot Clock TV Display</h3>
-            <p class="suite-desc">Display-only shot clock numerals with red expiration glow, pre-decoded horn audio, and automatic server-time sync.</p>
+            <p class="suite-desc">Full-screen shot clock display with bold red zero alert, instant arena horn sound, and automatic live sync.</p>
             <div class="suite-card-foot">
               <span class="route-chip">/shotclock-display</span>
               <a href="/shotclock-display" class="open-link" data-suite-link>Open ↗</a>
@@ -2733,14 +3091,13 @@
         window.location.href = '/landing.html';
       }
 
-      /* Architecture Blueprint Switcher */
+      /* Game-Day Setup Mode Switcher */
       function setArchMode(mode) {
         var isLocal = mode === 'local';
         var btnCloud = document.getElementById('bpBtnCloud');
         var btnLocal = document.getElementById('bpBtnLocal');
-        var panelCloud = document.getElementById('bpPanelCloud');
-        var panelLocal = document.getElementById('bpPanelLocal');
         var statusText = document.getElementById('bpStatusText');
+        var modeDesc = document.getElementById('bpModeDesc');
 
         if (btnCloud) {
           btnCloud.classList.toggle('is-active', !isLocal);
@@ -2750,9 +3107,12 @@
           btnLocal.classList.toggle('is-active', isLocal);
           btnLocal.setAttribute('aria-selected', String(isLocal));
         }
-        if (panelCloud) panelCloud.classList.toggle('is-active', !isLocal);
-        if (panelLocal) panelLocal.classList.toggle('is-active', isLocal);
-        if (statusText) statusText.textContent = isLocal ? 'LAN READY' : 'CLOUD ACTIVE';
+        if (statusText) statusText.textContent = isLocal ? 'Offline Gym Mode' : 'Cloud Mode';
+        if (modeDesc) {
+          modeDesc.textContent = isLocal
+            ? 'Host everything from one courtside laptop over a local hotspot when a gym has zero internet signal.'
+            : 'Open on any phone, tablet, or laptop using gym Wi-Fi or 5G — no software downloads required.';
+        }
       }
 
       /* Suite Category Filter */
